@@ -7,7 +7,8 @@ default (fifteen weeks for tissue culture), the settings -- and a supplier
 row with 0 typed in fell through to whichever of those said 15. So a crop
 whose suppliers deliver from stock was still planned fifteen weeks out.
 
-Now the Suppliers and their cycles table is the only place a lead is typed.
+Now the Suppliers and their cycles table is the only place a lead is typed:
+Lead for tissue culture and anything else bought, Roots lead for roots.
 Each house keeps its own lead for its own deliveries; where the plan needs
 one figure for the crop it is the preferred house's, or else the longest,
 so an order placed by it is in time for every house. No suppliers, no lead.
@@ -35,13 +36,24 @@ def rows_of(doc):
 	        and (not r.get("farm") or not farm or r.get("farm") == farm)]
 
 
-def lead(doc):
-	"""The crop's lead in weeks: the preferred house's, else the longest. 0 with none."""
+def is_roots(form):
+	"""Roots, by stage or by form name. Roots taken off our own stock are not bought."""
+	return (form or "").strip().lower() == "roots"
+
+
+def field_for(form=None):
+	"""The column a house's lead is read from for this form."""
+	return "roots_lead_weeks" if is_roots(form) else "lead_weeks"
+
+
+def lead(doc, form=None):
+	"""The crop's lead in weeks for this form: the preferred house's, else the longest."""
 	rows = rows_of(doc)
 	if not rows:
 		return 0
+	field = field_for(form)
 	preferred = [r for r in rows if cint(r.get("preferred"))]
-	return max(cint(r.get("lead_weeks")) for r in (preferred or rows))
+	return max(cint(r.get(field)) for r in (preferred or rows))
 
 
 def apply(doc, method=None):
@@ -57,10 +69,12 @@ def apply(doc, method=None):
 	for f in fields:
 		if doc.meta.has_field(f):
 			doc.set(f, weeks)
+	from upande_summer_flowers.summer_flowers.crop_routes import ROUTES
+
 	for w in doc.get(ways) or []:
 		if cint(w.get("bought")):
-			w.lead_weeks = weeks
+			w.lead_weeks = lead(doc, (ROUTES.get(w.route) or [None])[0])
 	for r in doc.get(route) or []:
 		if cint(r.get("is_purchase")):
-			r.lead_weeks = weeks
+			r.lead_weeks = lead(doc, r.get("stage"))
 	return weeks

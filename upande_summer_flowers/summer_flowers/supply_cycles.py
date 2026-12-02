@@ -197,7 +197,7 @@ def suppliers_for(form=DEFAULT_FORM):
 	                                 pluck="name", order_by="name", limit=400)}
 
 
-def protocol_suppliers(version, default_cycle=0, default_lead=0):
+def protocol_suppliers(version, default_cycle=0, default_lead=0, form=None):
 	"""The houses the protocol names for this variety, each with its own cycle.
 
 	A cycle belongs to a house, not to a variety. Two houses supplying the
@@ -211,6 +211,8 @@ def protocol_suppliers(version, default_cycle=0, default_lead=0):
 	Rows with no supplier, and rows for another farm, are not here."""
 	v = (version if hasattr(version, "get")
 	     else frappe.get_cached_doc("Crop Protocol Version", version))
+	from upande_summer_flowers.summer_flowers import leads as _leads
+
 	rows = _supplier_rows(v)
 	farm = v.get("farm")
 	best = {}
@@ -231,8 +233,8 @@ def protocol_suppliers(version, default_cycle=0, default_lead=0):
 			"cycle_weeks": max(0, min(52, cint(r.get("cycle_weeks"))
 			                          or cint(default_cycle))),
 			# A 0 typed against a house is a house that delivers from stock,
-			# not a blank to fill from somewhere else.
-			"lead_weeks": cint(r.get("lead_weeks")),
+			# not a blank to fill from somewhere else. Roots have their own.
+			"lead_weeks": cint(r.get(_leads.field_for(form))),
 			"share_pct": flt(r.get("share_pct")),
 			"min_order_qty": cint(r.get("min_order_qty")),
 			"first_week": (r.get("first_delivery_week") or "").strip() or None,
@@ -265,13 +267,13 @@ def _supplier_rows(v):
 			filters={"parent": v.crop_protocol,
 			         "parenttype": "Crop Protocol",
 			         "parentfield": "custom_sf_suppliers"},
-			fields=["supplier", "farm", "cycle_weeks", "lead_weeks", "share_pct",
+			fields=["supplier", "farm", "cycle_weeks", "lead_weeks", "roots_lead_weeks", "share_pct",
 			        "min_order_qty", "first_delivery_week", "preferred", "idx"],
 			parent_doctype="Crop Protocol", order_by="idx asc")
 	return rows
 
 
-def unnamed_rhythm(version):
+def unnamed_rhythm(version, form=None):
 	"""What the protocol's supplier rows say when they name nobody.
 
 	A row with the cycle and lead typed but the house left blank is still the
@@ -289,7 +291,10 @@ def unnamed_rhythm(version):
 	                 and (r.get("farm") or "").strip() != farm)]
 	gaps = [max(0, min(52, cint(r.get("cycle_weeks")))) for r in rows]
 	gaps = [g for g in gaps if g]
-	leads = [cint(r.get("lead_weeks")) for r in rows if cint(r.get("lead_weeks"))]
+	from upande_summer_flowers.summer_flowers.leads import field_for
+
+	col = field_for(form)
+	leads = [cint(r.get(col)) for r in rows if cint(r.get(col))]
 	return {"houses": len(rows) if gaps else 0,
 	        "cycle_weeks": min(gaps) if gaps else 0,
 	        "lead_weeks": max(leads) if leads else 0}
@@ -549,16 +554,16 @@ def supply_defaults(version):
 	# weeks, so a 53-week year is thirteen deliveries, not four.
 	from upande_summer_flowers.summer_flowers import leads
 
-	houses_named = protocol_suppliers(v)
+	houses_named = protocol_suppliers(v, form=entry)
 	# The beat the plan can count on is the shortest gap among them; a slower
 	# house lands on some of the same weeks and never on fewer.
 	gaps = [h["cycle_weeks"] for h in houses_named if h["cycle_weeks"]]
 	cycle_weeks = min(gaps) if gaps else 0
 	houses = len(houses_named)
-	lead_weeks = leads.lead(v)
+	lead_weeks = leads.lead(v, entry)
 	if not houses_named:
 		# Rows that give a rhythm but no name are an assumption, not silence.
-		u = unnamed_rhythm(v)
+		u = unnamed_rhythm(v, entry)
 		cycle_weeks = cycle_weeks or u["cycle_weeks"]
 		houses = houses or u["houses"]
 		lead_weeks = lead_weeks or u["lead_weeks"]
@@ -2516,7 +2521,7 @@ def suggest_supply(plan, houses=None, max_wait_weeks=None):
 	# The notice the order needs is the Suppliers table's lead, and only that.
 	from upande_summer_flowers.summer_flowers import leads
 
-	lead = leads.lead(v)
+	lead = leads.lead(v, entry)
 
 	wanted = _wanted_by_week(doc)
 	weeks = sorted(wanted)

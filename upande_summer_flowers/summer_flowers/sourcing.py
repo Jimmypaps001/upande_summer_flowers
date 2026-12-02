@@ -200,7 +200,7 @@ def own_stock(version, farm, variety, on_date, exclude=None):
 	# The lead is the protocol's Suppliers table's, never a stage default.
 	from upande_summer_flowers.summer_flowers import leads
 
-	buy_lead = leads.lead(version) if buy_stage else 0
+	buy_lead = leads.lead(version, buy_stage) if buy_stage else 0
 	return {
 		"stage": own_stage,
 		"buy_stage": buy_stage,

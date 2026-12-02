@@ -11,6 +11,7 @@
   "farm",
   "cycle_weeks",
   "lead_weeks",
+  "roots_lead_weeks",
   "share_pct",
   "cb_protocol_supplier",
   "min_order_qty",
@@ -46,12 +47,20 @@
    "label": "A delivery every (weeks)"
   },
   {
-   "columns": 2,
+   "columns": 1,
    "description": "Order to delivery for this house. A planting week this house cannot reach in time is a week the plan will not propose to it.",
    "fieldname": "lead_weeks",
    "fieldtype": "Int",
    "in_list_view": 1,
    "label": "Lead (weeks)"
+  },
+  {
+   "fieldname": "roots_lead_weeks",
+   "fieldtype": "Int",
+   "label": "Roots lead (weeks)",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1
   },
   {
    "columns": 1,
@@ -94,7 +103,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-19 09:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Protocol Supplier",

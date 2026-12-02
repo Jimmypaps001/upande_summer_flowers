@@ -2809,15 +2809,15 @@ def seed_supply_from_protocol(plan, protocol=None):
 	                 if plan.get("protocol") else None)
 	if not v:
 		return 0
-	houses = sc.protocol_suppliers(v)
+	# Each house on its own lead for the form bought, from the Suppliers table.
+	houses = sc.protocol_suppliers(v, form=sc.supply_defaults(v).get("entry_stage"))
 	if not houses:
 		return 0
-	lead_fallback = cint(sc.supply_defaults(v).get("lead_weeks"))
 	for h in houses:
 		plan.append("plan_supply", {
 			"supplier": h["supplier"],
 			"share_pct": flt(h["share_pct"]),
-			"lead_weeks": cint(h["lead_weeks"]) or lead_fallback,
+			"lead_weeks": cint(h["lead_weeks"]),
 			# The card speaks of this as a count; it has meant the GAP in weeks
 			# since the rename, and the protocol states the gap.
 			"cycle_count": cint(h["cycle_weeks"]),
