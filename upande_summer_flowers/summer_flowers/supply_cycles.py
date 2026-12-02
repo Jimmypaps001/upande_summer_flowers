@@ -230,7 +230,9 @@ def protocol_suppliers(version, default_cycle=0, default_lead=0):
 			"farm": at or None,
 			"cycle_weeks": max(0, min(52, cint(r.get("cycle_weeks"))
 			                          or cint(default_cycle))),
-			"lead_weeks": cint(r.get("lead_weeks")) or cint(default_lead),
+			# A 0 typed against a house is a house that delivers from stock,
+			# not a blank to fill from somewhere else.
+			"lead_weeks": cint(r.get("lead_weeks")),
 			"share_pct": flt(r.get("share_pct")),
 			"min_order_qty": cint(r.get("min_order_qty")),
 			"first_week": (r.get("first_delivery_week") or "").strip() or None,
@@ -545,15 +547,15 @@ def supply_defaults(version):
 	#
 	# A row's cycle is a GAP IN WEEKS -- 4 means a house comes every four
 	# weeks, so a 53-week year is thirteen deliveries, not four.
-	houses_named = protocol_suppliers(
-		v, default_lead=cint(decided.get("lead_weeks"))
-		or cint(v.get("supplier_lead_weeks")))
+	from upande_summer_flowers.summer_flowers import leads
+
+	houses_named = protocol_suppliers(v)
 	# The beat the plan can count on is the shortest gap among them; a slower
 	# house lands on some of the same weeks and never on fewer.
 	gaps = [h["cycle_weeks"] for h in houses_named if h["cycle_weeks"]]
 	cycle_weeks = min(gaps) if gaps else 0
 	houses = len(houses_named)
-	lead_weeks = cint(decided.get("lead_weeks")) or cint(v.get("supplier_lead_weeks"))
+	lead_weeks = leads.lead(v)
 	if not houses_named:
 		# Rows that give a rhythm but no name are an assumption, not silence.
 		u = unnamed_rhythm(v)
@@ -2511,11 +2513,10 @@ def suggest_supply(plan, houses=None, max_wait_weeks=None):
 	decided = sourcing.route_plan(v)
 	entry = decided.get("entry_stage")
 	form = route_ways.LIFT_FORM.get(entry) or entry or DEFAULT_FORM
-	# The route states the notice the entry stage needs; the lab turnaround is
-	# the fallback, and ten weeks the last resort.
-	lead = cint(decided.get("lead_weeks")) or cint(
-		frappe.db.get_single_value("Summer Flower Settings",
-		                           "lab_turnaround_weeks")) or 10
+	# The notice the order needs is the Suppliers table's lead, and only that.
+	from upande_summer_flowers.summer_flowers import leads
+
+	lead = leads.lead(v)
 
 	wanted = _wanted_by_week(doc)
 	weeks = sorted(wanted)

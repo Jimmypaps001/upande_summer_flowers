@@ -197,10 +197,10 @@ def own_stock(version, farm, variety, on_date, exclude=None):
 	# And where the difference comes from when there is not enough standing. The
 	own_stage = stage.stage if stage else None
 	buy_stage = _stages.bought_as(own_stage) if own_stage else None
-	# The stage's usual lead, and failing that the one this crop's protocol
-	buy_lead = cint(_stages.info(buy_stage).get("default_lead_weeks")) if buy_stage else 0
-	if buy_stage and not buy_lead:
-		buy_lead = cint(version.get("supplier_lead_weeks"))
+	# The lead is the protocol's Suppliers table's, never a stage default.
+	from upande_summer_flowers.summer_flowers import leads
+
+	buy_lead = leads.lead(version) if buy_stage else 0
 	return {
 		"stage": own_stage,
 		"buy_stage": buy_stage,

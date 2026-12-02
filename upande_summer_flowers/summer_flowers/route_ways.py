@@ -179,9 +179,11 @@ def sync_route_from_ways(doc):
 	sync_lifts(doc)
 
 	# The protocol's single supplier lead is the first bought way's, which is what
-	first_bought = next((w for w in doc.get(WAYS) if w.bought), None)
-	if first_bought and cint(first_bought.lead_weeks):
-		doc.custom_sf_supplier_lead_weeks = cint(first_bought.lead_weeks)
+	# It is the Suppliers table's (leads.py), written onto the ways and the
+	# bought route rows too, so no copy of it can disagree with the table.
+	from upande_summer_flowers.summer_flowers import leads
+
+	leads.apply(doc)
 
 	# One number used to say how long a cutting or a bought plantlet takes to root.
 	all_stages = [s for w in doc.get(WAYS) for s in ROUTES[w.route]]

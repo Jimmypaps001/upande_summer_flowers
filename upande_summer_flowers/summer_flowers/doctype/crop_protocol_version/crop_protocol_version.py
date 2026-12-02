@@ -298,9 +298,10 @@ class CropProtocolVersion(Document):
 		# by the share of the order each road carries.
 		self._set_losses_from_roads(blocks)
 
-		bought = next((st for st, _ in blocks if cint(st.is_purchase)), None)
-		if bought and cint(bought.lead_weeks):
-			self.supplier_lead_weeks = cint(bought.lead_weeks)
+		# The supplier lead is the Suppliers table's, and nothing else's.
+		from upande_summer_flowers.summer_flowers import leads
+
+		leads.apply(self)
 
 		# Cycles a stage may be run round again: motherstock generations, or the
 		mult = next((st for st, _ in blocks

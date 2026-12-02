@@ -231,11 +231,12 @@ def _lookup():
 
 
 def lead_weeks():
-	"""Supplier lead per bought stage: each Material Stage's default lead weeks."""
-	from upande_summer_flowers.summer_flowers import stages
-	from upande_summer_flowers.summer_flowers.settings import lead_weeks as _l
+	"""No lead is pre-filled from a stage default or the settings any more.
 
-	return _l(stages.default_lead_weeks())
+	A new route row starts at 0 and takes the protocol's Suppliers table lead
+	on save (leads.py); a default of fifteen weeks typed in for the user was
+	the lead every crop ended up with."""
+	return {}
 
 
 def stages_for(route):

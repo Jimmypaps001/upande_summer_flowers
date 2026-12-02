@@ -186,7 +186,10 @@ doc_events = {
 		# Unconditional: it derives the summer-flower flag from crop_type, so it
 		"before_validate": "upande_summer_flowers.summer_flowers.crop_protocol"
 		                   ".before_validate",
-		"validate": "upande_summer_flowers.summer_flowers.crop_protocol.validate",
+		# The supplier lead is copied from the Suppliers table last, after
+		# everything else that writes the route has run.
+		"validate": ["upande_summer_flowers.summer_flowers.crop_protocol.validate",
+		             "upande_summer_flowers.summer_flowers.leads.apply"],
 		# The workflow moves the status; this turns reaching Approved into an actual
 		"on_update": "upande_summer_flowers.summer_flowers.crop_protocol.on_update",
 	},
