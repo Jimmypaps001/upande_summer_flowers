@@ -3014,7 +3014,7 @@
    "hidden": 1,
    "insert_after": "growth_stages",
    "label": "Plants Per Bed",
-   "mandatory_depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
+   "mandatory_depends_on": null,
    "module": "Summer Flowers",
    "name": "Crop Protocol-custom_sf_plants_per_bed"
   },
