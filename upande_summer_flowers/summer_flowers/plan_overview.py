@@ -328,7 +328,45 @@ def plan_overview(plan):
 		{"label": _("Last planting"), "week": last(out["plantings"], "week")},
 		{"label": _("Season's last harvest"), "week": cut[-1]["week"] if cut else None},
 	]
+	out["years"] = _years(out)
 	return out
+
+
+def _monday(week):
+	"""The Monday of an ISO week written 2026-W37."""
+	import datetime
+
+	try:
+		y, w = week.split("-W")
+		return datetime.date.fromisocalendar(int(y), int(w), 1)
+	except (ValueError, AttributeError):
+		return None
+
+
+def _years(out):
+	"""The years the plan's weeks fall in, each as {label, from, to}.
+
+	A year is its two halves, named the way the halves are, so picking a year
+	shows the same weeks as picking both of its halves."""
+	seen = set()
+	for r in out.get("deliveries") or []:
+		seen.update(w for w in (r.get("order_by"), r.get("arrives")) if w)
+		seen.update(L.get("week") for L in (r.get("lifts") or []) if L.get("week"))
+	seen.update(p.get("week") for p in out.get("plantings") or [] if p.get("week"))
+	seen.update(w.get("week") for w in out.get("weeks") or [] if w.get("week"))
+	days = sorted(d for d in (_monday(w) for w in seen) if d)
+	if not days:
+		return []
+	periods = sc.half_year_periods(days[0], days[-1])
+	years = []
+	for i, (start, name) in enumerate(periods):
+		label = name.rsplit(" H", 1)[0]
+		end = add_days(periods[i + 1][0], -7) if i + 1 < len(periods) else days[-1]
+		if years and years[-1]["label"] == label:
+			years[-1]["to"] = _week_label(end)
+		else:
+			years.append({"label": label, "from": _week_label(start), "to": _week_label(end)})
+	return years
 
 
 def _from_saved(saved, lifts, suppliers, per_unit, v=None):
