@@ -118,18 +118,37 @@
 		const halves = d.halves || [];
 		if (halves.length) {
 			h += `<div style="height:10px"></div>`;
+			// Each half from its own deliveries, so a supplier picked in the
+			// filter shows that supplier's part of it.
+			const f = filt(d);
+			const est = d.establishment || 1;
+			const estTxt = est < 1 ? ` (${Math.round(est * 100)}%)` : "";
+			const of = (no) => {
+				let units = 0, plants = 0, n = 0;
+				(d.deliveries || []).forEach((r) => {
+					if (Number(r.half) !== no) return;
+					const parts = (r.suppliers || []).filter((s) => !f.supplier || s.supplier === f.supplier);
+					if (!parts.length) return;
+					n += 1;
+					units += f.supplier ? parts.reduce((t, s) => t + (s.units || 0), 0) : r.units;
+					plants += f.supplier ? parts.reduce((t, s) => t + (s.plants || 0), 0) : r.plants;
+				});
+				return { units, plants, n };
+			};
+			const all = d._halves_all || d.halves || [];
 			h += table(`<th>Period</th><th>Weeks</th><th class="r">${unit} to buy</th><th class="r">Deliveries</th>`
-				+ `<th class="r">Per delivery</th>${sup.map((s) => `<th class="r">${esc(s.supplier)}, each delivery</th>`).join("")}`,
-				halves.map((x) => `<td>${esc(x.label)}</td>`
-					+ `<td class="dim">${esc(x.from)} – ${esc(x.to)}</td><td class="r">${canEdit(d)
+				+ `<th class="r">Per delivery</th><th class="r">Plants planted</th><th class="r">Plants standing${estTxt}</th>`,
+				halves.map((x) => {
+					const g = of(all.indexOf(x) + 1);
+					const edit = canEdit(d) && !f.supplier;
+					return `<td>${esc(x.label)}</td>`
+					+ `<td class="dim">${esc(x.from)} – ${esc(x.to)}</td><td class="r">${edit
 						? `<input class="sfo-in num" data-half-units data-from="${esc(x.from)}" data-to="${esc(x.to)}" value="${x.units}">`
 							+ ` <button class="sfo-btn" data-act="half" data-from="${esc(x.from)}" data-to="${esc(x.to)}">Set</button>`
-						: `<b>${num(x.units)}</b>`}</td>`
-					+ `<td class="r">${x.deliveries}</td><td class="r">${num(x.per_delivery_units)}</td>`
-					+ sup.map((s, i) => {
-						const p = (x.per_supplier || [])[i] || {};
-						return `<td class="r">${p.deliveries ? num(p.per_delivery_units) + ` <span class="dim">× ${p.deliveries}</span>` : "—"}</td>`;
-					}).join("")));
+						: `<b>${num(f.supplier ? g.units : x.units)}</b>`}</td>`
+					+ `<td class="r">${g.n}</td><td class="r">${g.n ? num(g.units / g.n) : "—"}</td>`
+					+ `<td class="r">${num(g.plants)}</td><td class="r">${num(Math.round(g.plants * est))}</td>`;
+				}));
 			const t = d.totals || {};
 			h += `<div class="sfo-note">${num(t.units_to_buy)} ${unit} in ${t.deliveries} deliveries, `
 				+ `for ${num(t.plants_to_plant)} plants to plant (${num(d.plants_per_unit * 100)} plants for every 100 bought).`
@@ -326,7 +345,7 @@
 			+ `<b style="font-size:12px">Show</b>`
 			+ ((d.years || []).length ? `<select class="sfo-in" data-filter="year"><option value="">All seasons</option>`
 				+ d.years.map((y) => `<option value="${esc(y.label)}"${y.label === f.year ? " selected" : ""}>`
-					+ `${esc(y.label)} (${esc(y.from)} – ${esc(y.to)})</option>`).join("") + `</select>` : "")
+					+ `${esc(y.label)}</option>`).join("") + `</select>` : "")
 			+ (sups.length > 1 ? `<select class="sfo-in" data-filter="supplier"><option value="">Every supplier</option>`
 				+ sups.map((n) => `<option${n === f.supplier ? " selected" : ""}>${esc(n)}</option>`).join("") + `</select>` : "")
 			+ ((d.halves || []).length > 1 ? `<select class="sfo-in" data-filter="half"><option value="">Every half</option>`
@@ -337,36 +356,43 @@
 			+ `</div>`;
 	}
 
-	// The weeks TC arrives, one row each: who brings it, how much, and the
-	// week it has to be ordered by. Totals follow the filter.
+	// The weeks TC arrives, one row each: how much arrives, the plants its
+	// lifts put in the ground, what stands of them once established, and the
+	// week it has to be ordered by. Totals follow the filters.
 	function seasonTable(d) {
 		const f = filt(d);
 		const hf = halfOf(d);
 		const yr = yearOf(d);
+		const est = d.establishment || 1;
 		const row = {};
 		(d.deliveries || []).forEach((r) => {
 			const parts = (r.suppliers || []).filter((s) => !f.supplier || s.supplier === f.supplier);
 			if (!r.arrives || !parts.length) return;
 			if (hf && Number(r.half) !== hf.no) return;
 			if (!inYear(yr, r.arrives)) return;
-			const x = (row[r.arrives] = row[r.arrives] || { week: r.arrives, units: 0, sup: new Set(), order_by: new Set() });
+			const x = (row[r.arrives] = row[r.arrives] || { week: r.arrives, units: 0, planted: 0, order_by: new Set() });
 			// One supplier picked: only its share of a delivery it splits with another.
 			x.units += f.supplier ? parts.reduce((t, s) => t + (s.units || 0), 0) : r.units;
-			parts.forEach((s) => x.sup.add(s.supplier));
+			x.planted += f.supplier ? parts.reduce((t, s) => t + (s.plants || 0), 0) : r.plants;
 			if (r.order_by) x.order_by.add(r.order_by);
 		});
 		const rows = Object.values(row).sort((a, b) => (a.week < b.week ? -1 : 1));
 		if (!rows.length) return "";
+		rows.forEach((x) => (x.standing = Math.round(x.planted * est)));
 		const unit = esc(d.buy_stage || "TC");
 		const hLabel = hf ? ((d.halves || [])[hf.no - 1] || {}).label : "";
 		const what = [yr && yr.label, hf && hLabel, f.supplier].filter(Boolean).join(", ");
-		const total = rows.reduce((t, x) => t + x.units, 0);
+		const sum = (k) => rows.reduce((t, x) => t + x[k], 0);
+		const estTxt = est < 1 ? ` (${Math.round(est * 100)}%)` : "";
 		return `<h4>${unit} arriving <small>${what ? esc(what) : "every season"}</small></h4>`
-			+ table(`<th>Week</th><th>Supplier</th><th class="r">${unit} arriving</th><th>Order by</th>`,
-				rows.map((x) => `<td>${esc(x.week)}</td><td>${esc([...x.sup].join(", "))}</td>`
-					+ `<td class="r">${num(x.units)}</td><td>${esc([...x.order_by].sort().join(", "))}</td>`),
+			+ table(`<th>Week</th><th class="r">${unit} arriving</th><th class="r">Plants planted</th>`
+				+ `<th class="r">Plants standing${estTxt}</th><th>Order by</th>`,
+				rows.map((x) => `<td>${esc(x.week)}</td><td class="r">${num(x.units)}</td>`
+					+ `<td class="r">${num(x.planted)}</td><td class="r">${num(x.standing)}</td>`
+					+ `<td>${esc([...x.order_by].sort().join(", "))}</td>`),
 				{ limit: yr || hf ? 0 : 20,
-				  foot: `<td>Total</td><td>${rows.length} week${rows.length === 1 ? "" : "s"}</td><td class="r">${num(total)}</td><td></td>` });
+				  foot: `<td>Total</td><td class="r">${num(sum("units"))}</td><td class="r">${num(sum("planted"))}</td>`
+					+ `<td class="r">${num(sum("standing"))}</td><td></td>` });
 	}
 
 	// The payload as the filter leaves it: deliveries and plantings of that week / supplier.
@@ -383,6 +409,7 @@
 			plantings: (d.plantings || []).filter((p) => inYear(yr, p.week)
 				&& (!hf || hf.weeks.has(p.week))),
 			halves: (d.halves || []).filter((x, i) => (!hf || i + 1 === hf.no) && halfInYear(yr, x)),
+			_halves_all: d.halves,
 		});
 	}
 

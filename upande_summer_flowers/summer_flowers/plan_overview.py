@@ -329,6 +329,12 @@ def plan_overview(plan):
 		{"label": _("Season's last harvest"), "week": cut[-1]["week"] if cut else None},
 	]
 	out["years"] = _years(out)
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import (
+		establishment,
+	)
+
+	# The share of what is planted that stands once it has established.
+	out["establishment"] = establishment(v)
 	return out
 
 
