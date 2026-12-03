@@ -337,53 +337,36 @@
 			+ `</div>`;
 	}
 
-	// Every week of the plan in one table: ordered, arriving, planted, wanted, cut.
+	// The weeks TC arrives, one row each: who brings it, how much, and the
+	// week it has to be ordered by. Totals follow the filter.
 	function seasonTable(d) {
 		const f = filt(d);
-		const row = {};
-		const at = (w) => (row[w] = row[w] || { week: w, ordered: 0, arrives: 0, planted: 0, sup: [] , demand: null, cut: null });
 		const hf = halfOf(d);
-		(d.deliveries || []).forEach((r) => {
-			const who = (r.suppliers || []).map((s) => s.supplier);
-			if (f.supplier && !who.includes(f.supplier)) return;
-			if (hf && Number(r.half) !== hf.no) return;
-			if (r.order_by) { at(r.order_by).ordered += r.units; at(r.order_by).sup.push(...who); }
-			if (r.arrives) at(r.arrives).arrives += r.units;
-			(r.lifts || []).forEach((L) => { if (L.week) at(L.week).planted += L.plants || 0; });
-		});
-		(d.weeks || []).forEach((w) => { const x = at(w.week); x.demand = w.demand; x.cut = w.production; });
-		let rows = Object.values(row).sort((a, b) => (a.week < b.week ? -1 : 1));
 		const yr = yearOf(d);
-		if (yr) rows = rows.filter((x) => inYear(yr, x.week));
-		if (hf) {
-			// From the half's first order to its last planting: the weeks its
-			// deliveries are bought, arrive and go into the ground.
-			const span = [...hf.weeks].sort();
-			rows = rows.filter((x) => span.length && x.week >= span[0] && x.week <= span[span.length - 1]);
-		}
+		const row = {};
+		(d.deliveries || []).forEach((r) => {
+			const parts = (r.suppliers || []).filter((s) => !f.supplier || s.supplier === f.supplier);
+			if (!r.arrives || !parts.length) return;
+			if (hf && Number(r.half) !== hf.no) return;
+			if (!inYear(yr, r.arrives)) return;
+			const x = (row[r.arrives] = row[r.arrives] || { week: r.arrives, units: 0, sup: new Set(), order_by: new Set() });
+			// One supplier picked: only its share of a delivery it splits with another.
+			x.units += f.supplier ? parts.reduce((t, s) => t + (s.units || 0), 0) : r.units;
+			parts.forEach((s) => x.sup.add(s.supplier));
+			if (r.order_by) x.order_by.add(r.order_by);
+		});
+		const rows = Object.values(row).sort((a, b) => (a.week < b.week ? -1 : 1));
 		if (!rows.length) return "";
 		const unit = esc(d.buy_stage || "TC");
 		const hLabel = hf ? ((d.halves || [])[hf.no - 1] || {}).label : "";
-		const sum = (k) => rows.reduce((t, x) => t + (x[k] || 0), 0);
-		const dem = rows.filter((x) => x.demand != null);
-		const tDemand = dem.reduce((t, x) => t + (x.demand || 0), 0);
-		const tCut = rows.reduce((t, x) => t + (x.cut || 0), 0);
-		const tDiff = dem.length ? dem.reduce((t, x) => t + (x.cut || 0), 0) - tDemand : null;
-		const foot = `<td>Total</td><td class="r">${num(sum("ordered"))}</td><td class="r">${num(sum("arrives"))}</td>`
-			+ `<td class="r">${num(sum("planted"))}</td><td class="r">${dem.length ? num(tDemand) : ""}</td>`
-			+ `<td class="r">${num(tCut)}</td>`
-			+ `<td class="r" style="color:${tDiff != null && tDiff < 0 ? "var(--bad)" : "inherit"}">${tDiff == null ? "" : (tDiff > 0 ? "+" : "") + num(tDiff)}</td>`;
 		const what = [yr && yr.label, hf && hLabel, f.supplier].filter(Boolean).join(", ");
-		return `<h4>Week by week <small>${what ? esc(what) : "every season, from the first order to the last harvest"}</small></h4>`
-			+ table(`<th>Week</th><th class="r">${unit} ordered</th><th class="r">${unit} arriving</th><th class="r">Plants planted</th>`
-				+ `<th class="r">Demand</th><th class="r">Cut</th><th class="r">Difference</th>`,
-				rows.map((x) => {
-					const diff = x.demand == null ? null : (x.cut || 0) - (x.demand || 0);
-					return `<td>${esc(x.week)}</td><td class="r">${x.ordered ? num(x.ordered) : ""}</td>`
-						+ `<td class="r">${x.arrives ? num(x.arrives) : ""}</td><td class="r">${x.planted ? num(x.planted) : ""}</td>`
-						+ `<td class="r">${x.demand == null ? "" : num(x.demand)}</td><td class="r">${x.cut == null ? "" : num(x.cut)}</td>`
-						+ `<td class="r" style="color:${diff != null && diff < 0 ? "var(--bad)" : "inherit"}">${diff == null ? "" : (diff > 0 ? "+" : "") + num(diff)}</td>`;
-				}), { limit: yr || hf ? 0 : 20, foot });
+		const total = rows.reduce((t, x) => t + x.units, 0);
+		return `<h4>${unit} arriving <small>${what ? esc(what) : "every season"}</small></h4>`
+			+ table(`<th>Week</th><th>Supplier</th><th class="r">${unit} arriving</th><th>Order by</th>`,
+				rows.map((x) => `<td>${esc(x.week)}</td><td>${esc([...x.sup].join(", "))}</td>`
+					+ `<td class="r">${num(x.units)}</td><td>${esc([...x.order_by].sort().join(", "))}</td>`),
+				{ limit: yr || hf ? 0 : 20,
+				  foot: `<td>Total</td><td>${rows.length} week${rows.length === 1 ? "" : "s"}</td><td class="r">${num(total)}</td><td></td>` });
 	}
 
 	// The payload as the filter leaves it: deliveries and plantings of that week / supplier.
