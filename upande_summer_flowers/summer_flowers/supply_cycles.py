@@ -128,21 +128,41 @@ def _calendar_halves(lo, hi):
 def half_year_periods(lo, hi):
 	"""Every half-year boundary the span lo..hi sits in or crosses.
 
-	The financial year decides it. Only where the Fiscal Year table does not
-	reach the whole span -- a plan running past the last year anybody has
-	opened -- does the calendar stand in, because a plan still has to be
-	halved somewhere."""
+	Each year has two halves: ISO weeks 1 to 26, and week 27 to the end of the
+	year -- week 53 of a long year stays in the second half of ITS year. The
+	boundaries never move with the financial year's week count, which used to
+	push week 53 into the next year's half. The financial year only names
+	them ("2026-2027 H1"), where one is on file for that week; otherwise the
+	calendar does ("2027 H1")."""
 	lo, hi = getdate(lo), getdate(hi)
-	fy = financial_halves()
-	if not fy or fy[0][0] > lo or fy[-1][0] < hi:
-		fy = _calendar_halves(lo, hi)
+	cal = _calendar_halves(lo, hi)
+	fy = _fiscal_years()
+
+	def name(d):
+		# The fiscal year this half opens in, read on the half's first full week.
+		probe = add_days(getdate(d), 6)
+		for f in fy:
+			if f.year_start_date <= probe <= f.year_end_date:
+				mid = add_days(f.year_start_date, 182)
+				return "%s H%d" % (f.name, 1 if probe < mid else 2)
+		y, w, _ = getdate(d).isocalendar()
+		return "%s H%d" % (y, 1 if w < 27 else 2)
+
 	# The first period opens where the plan does, carrying the name of the
 	# half it falls in: the plan has nothing to say about the weeks before it.
-	before = [x for x in fy if x[0] <= lo]
-	out = [(lo, before[-1][1] if before else "%s H%d" % lo.isocalendar()[:2])]
-	out += [x for x in fy if lo < x[0] <= hi]
+	before = [d for d, _n in cal if d <= lo]
+	out = [(lo, name(before[-1] if before else lo))]
+	out += [(d, name(d)) for d, _n in cal if lo < d <= hi]
 	return out
 
+
+def _fiscal_years():
+	return [frappe._dict(name=r.name, year_start_date=getdate(r.year_start_date),
+	                     year_end_date=getdate(r.year_end_date))
+	        for r in frappe.get_all("Fiscal Year",
+	                                filters={"name": ["not like", "_Test%"]},
+	                                fields=["name", "year_start_date", "year_end_date"])
+	        if r.year_start_date and r.year_end_date]
 
 def stated_lifts(supplier=None, form=DEFAULT_FORM):
 	"""The LIFTS a supplier hands one consignment over in, as Settings states.
@@ -832,6 +852,16 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 	               for h, hd in enumerate(house_drops)]
 	lands = [set(_iso(x) for x in hd) for hd in house_drops]
 	drops = sorted({getdate(x) for hd in house_drops for x in hd})
+	# A half holds what ARRIVES in it. The beat runs on the week each
+	# delivery's first lift goes into the ground; the delivery itself lands
+	# that many weeks earlier, and it is the arrival the farm orders and pays
+	# against. Grouped on the planting, a delivery landing in late December
+	# was sized with the next half while the table beside it said it arrived
+	# in this one, and one half showed two different instalments.
+	first_lift = min((cint(x["weeks_after"]) for x in lifts), default=0) if lifts else 0
+	_arr = lambda x: add_days(getdate(x), -7 * first_lift)
+	arrivals = [_arr(x) for x in drops]
+	house_arrivals = [[_arr(x) for x in hd] for hd in house_drops]
 
 	# Halves of the CALENDAR year. Counting twenty-six weeks off the first
 	# planting week made a half that began and ended on weeks nobody reviews
@@ -845,8 +875,8 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 	# always two -- which also retires the other half of the same fault, a
 	# plan running over two years quoting the farm a seventy-nine-week
 	# instalment and calling it a half.
-	periods = half_year_periods(min([getdate(first)] + drops[:1]),
-	                            max([getdate(last)] + drops[-1:]))
+	periods = half_year_periods(min([_arr(first)] + arrivals[:1]),
+	                            max([_arr(last)] + arrivals[-1:]))
 	edges = [x[0] for x in periods]
 	names = [x[1] for x in periods]
 	# Bought in halves by default: each half is ordered on its own, so the
@@ -893,7 +923,7 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 	# delivery in it now has no plants in it, by construction.
 	def _tally(bounds_):
 		of_ = [max(n for n, (lo, _hi) in enumerate(bounds_)
-		           if getdate(dt) >= getdate(lo)) for dt in drops]
+		           if getdate(dt) >= getdate(lo)) for dt in arrivals]
 		want_ = [0] * len(bounds_)
 		served_ = [0] * len(bounds_)
 		for i, _dt in enumerate(drops):
@@ -925,7 +955,7 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 
 	halves = []
 	for n, (lo, hi) in enumerate(bounds):
-		ds = _in_half(drops, lo, hi)
+		ds = _in_half(arrivals, lo, hi)
 		plants = want[n]
 		# Divided by the deliveries that actually land in this half. Dividing
 		# by half the year's -- 13 deliveries read as 6.5 a half -- sent 7 x
@@ -935,7 +965,7 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 		# A house with no delivery in this half cannot bring its share of it,
 		# so the houses that do come share the half between them. Holding the
 		# absent house's share left that part of the half belonging to nobody.
-		coming = [h for h in range(houses) if _in_half(house_drops[h], lo, hi)]
+		coming = [h for h in range(houses) if _in_half(house_arrivals[h], lo, hi)]
 		total_share = sum(flt(shares[h]) for h in coming) or 0.0
 		live_share = [(flt(shares[h]) * 100.0 / total_share if h in coming and total_share else 0.0)
 		              for h in range(houses)]
@@ -946,7 +976,7 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 			# week that fell before it began.
 			"from": _iso(lo),
 			"to": (_iso(add_days(getdate(hi), -7)) if hi
-			       else _iso(max([getdate(last), getdate(lo)] + drops[-1:]))),
+			       else _iso(max([getdate(lo)] + arrivals[-1:]))),
 			# Which half of which financial year this is, so the card can name
 			# the period the farm reviews on instead of counting "half 1,
 			# half 2" off whichever week a plan happens to open in.
@@ -962,11 +992,11 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 			# these add up to per_delivery; unequal ones are why the figure
 			# has to be stated per house at all.
 			"per_house": [
-				{"deliveries": len(_in_half(house_drops[h], lo, hi)),
-				 "split_over": len(_in_half(house_drops[h], lo, hi)) or 1,
+				{"deliveries": len(_in_half(house_arrivals[h], lo, hi)),
+				 "split_over": len(_in_half(house_arrivals[h], lo, hi)) or 1,
 				 "per_delivery": (int(math.ceil(
 					 plants * live_share[h] / 100.0
-					 / (len(_in_half(house_drops[h], lo, hi)) or 1) - 1e-9))
+					 / (len(_in_half(house_arrivals[h], lo, hi)) or 1) - 1e-9))
 				                  if plants and live_share[h] else 0)}
 				for h in range(houses)],
 			# Whether this half's figure was decided or worked out.

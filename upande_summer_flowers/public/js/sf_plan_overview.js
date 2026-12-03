@@ -292,7 +292,22 @@
 
 	// The filter the page is showing: one week and/or one supplier, or the
 	// whole season. Kept on the payload so a redraw after an edit keeps it.
-	function filt(d) { return d._filter || (d._filter = { week: "", supplier: "" }); }
+	function filt(d) { return d._filter || (d._filter = { week: "", supplier: "", half: "" }); }
+
+	// The half a filter names, as {no, from, to, weeks} -- the deliveries that
+	// arrive in it and every week their material touches.
+	function halfOf(d) {
+		const f = filt(d);
+		if (!f.half) return null;
+		const no = Number(f.half);
+		const rows = (d.deliveries || []).filter((r) => Number(r.half) === no);
+		const weeks = new Set();
+		rows.forEach((r) => {
+			[r.order_by, r.arrives, r.first_planting].forEach((w) => w && weeks.add(w));
+			(r.lifts || []).forEach((L) => L.week && weeks.add(L.week));
+		});
+		return { no, rows, weeks };
+	}
 
 	function weekOptions(d) {
 		const set = new Set();
@@ -316,7 +331,10 @@
 			+ `</select>`
 			+ (sups.length > 1 ? `<select class="sfo-in" data-filter="supplier"><option value="">Every supplier</option>`
 				+ sups.map((n) => `<option${n === f.supplier ? " selected" : ""}>${esc(n)}</option>`).join("") + `</select>` : "")
-			+ (f.week || f.supplier ? `<button class="sfo-btn" data-filter-clear>Clear</button>` : "")
+			+ ((d.halves || []).length > 1 ? `<select class="sfo-in" data-filter="half"><option value="">Every half</option>`
+				+ d.halves.map((x, i) => `<option value="${i + 1}"${String(i + 1) === String(f.half) ? " selected" : ""}>`
+					+ `${esc(x.label)} (${esc(x.from)} – ${esc(x.to)})</option>`).join("") + `</select>` : "")
+			+ (f.week || f.supplier || f.half ? `<button class="sfo-btn" data-filter-clear>Clear</button>` : "")
 			+ `</div>`;
 	}
 
@@ -325,9 +343,11 @@
 		const f = filt(d);
 		const row = {};
 		const at = (w) => (row[w] = row[w] || { week: w, ordered: 0, arrives: 0, planted: 0, sup: [] , demand: null, cut: null });
+		const hf = halfOf(d);
 		(d.deliveries || []).forEach((r) => {
 			const who = (r.suppliers || []).map((s) => s.supplier);
 			if (f.supplier && !who.includes(f.supplier)) return;
+			if (hf && Number(r.half) !== hf.no) return;
 			if (r.order_by) { at(r.order_by).ordered += r.units; at(r.order_by).sup.push(...who); }
 			if (r.arrives) at(r.arrives).arrives += r.units;
 			(r.lifts || []).forEach((L) => { if (L.week) at(L.week).planted += L.plants || 0; });
@@ -335,9 +355,16 @@
 		(d.weeks || []).forEach((w) => { const x = at(w.week); x.demand = w.demand; x.cut = w.production; });
 		let rows = Object.values(row).sort((a, b) => (a.week < b.week ? -1 : 1));
 		if (f.week) rows = rows.filter((x) => x.week === f.week);
+		if (hf) {
+			// From the half's first order to its last planting: the weeks its
+			// deliveries are bought, arrive and go into the ground.
+			const span = [...hf.weeks].sort();
+			rows = rows.filter((x) => span.length && x.week >= span[0] && x.week <= span[span.length - 1]);
+		}
 		if (!rows.length) return "";
 		const unit = esc(d.buy_stage || "TC");
-		return `<h4>Week by week <small>${f.week ? esc(f.week) : "the whole season, from the first order to the last harvest"}</small></h4>`
+		const hLabel = hf ? ((d.halves || [])[hf.no - 1] || {}).label : "";
+		return `<h4>Week by week <small>${f.week ? esc(f.week) : hf ? esc(hLabel) + ", from its first order to its last planting" : "the whole season, from the first order to the last harvest"}</small></h4>`
 			+ table(`<th>Week</th><th class="r">${unit} ordered</th><th class="r">${unit} arriving</th><th class="r">Plants planted</th>`
 				+ `<th class="r">Demand</th><th class="r">Cut</th><th class="r">Difference</th>`,
 				rows.map((x) => {
@@ -346,19 +373,23 @@
 						+ `<td class="r">${x.arrives ? num(x.arrives) : ""}</td><td class="r">${x.planted ? num(x.planted) : ""}</td>`
 						+ `<td class="r">${x.demand == null ? "" : num(x.demand)}</td><td class="r">${x.cut == null ? "" : num(x.cut)}</td>`
 						+ `<td class="r" style="color:${diff != null && diff < 0 ? "var(--bad)" : "inherit"}">${diff == null ? "" : (diff > 0 ? "+" : "") + num(diff)}</td>`;
-				}), { limit: f.week ? 0 : 20 });
+				}), { limit: f.week || hf ? 0 : 20 });
 	}
 
 	// The payload as the filter leaves it: deliveries and plantings of that week / supplier.
 	function filtered(d) {
 		const f = filt(d);
-		if (!f.week && !f.supplier) return d;
+		if (!f.week && !f.supplier && !f.half) return d;
+		const hf = halfOf(d);
 		const touches = (r) => !f.week || r.order_by === f.week || r.arrives === f.week
 			|| (r.lifts || []).some((L) => L.week === f.week);
 		const bySup = (r) => !f.supplier || (r.suppliers || []).some((s) => s.supplier === f.supplier);
+		const inHalf = (r) => !hf || Number(r.half) === hf.no;
 		return Object.assign({}, d, {
-			deliveries: (d.deliveries || []).filter((r) => touches(r) && bySup(r)),
-			plantings: (d.plantings || []).filter((p) => !f.week || p.week === f.week),
+			deliveries: (d.deliveries || []).filter((r) => touches(r) && bySup(r) && inHalf(r)),
+			plantings: (d.plantings || []).filter((p) => (!f.week || p.week === f.week)
+				&& (!hf || hf.weeks.has(p.week))),
+			halves: hf ? (d.halves || []).filter((_x, i) => i + 1 === hf.no) : d.halves,
 		});
 	}
 
@@ -371,7 +402,7 @@
 		}
 		const v = filtered(d);
 		el.innerHTML = `<div class="sfo">${changeBanner(d._last)}${milestones(d)}${meets(d)}${filters(d)}${seasonTable(d)}`
-			+ `${buying(d)}${deliveries(v)}${planting(v)}${harvest(d)}${raised(d)}${example(d)}</div>`;
+			+ `${buying(v)}${deliveries(v)}${planting(v)}${harvest(d)}${raised(d)}${example(d)}</div>`;
 		el.querySelectorAll("[data-filter]").forEach((s) => s.addEventListener("change", () => {
 			filt(d)[s.dataset.filter] = s.value; render(el, d);
 		}));
