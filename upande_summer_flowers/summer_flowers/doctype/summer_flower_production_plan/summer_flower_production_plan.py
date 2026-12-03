@@ -60,7 +60,7 @@ class SummerFlowerProductionPlan(Document):
 				"Crop Protocol Version", self.protocol)
 			# Except on a revision written from confirmed deliveries, where what
 			# goes in the ground is what a seller agreed to send, not arithmetic.
-			if not self.flags.get("plantings_are_confirmed"):
+			if not self.flags.get("plantings_are_confirmed") and not planted_as_delivered(self, v):
 				for b in new_rows:
 					b.plants_to_plant = plants_to_plant(v, cint(b.plants))
 		except Exception:
@@ -801,7 +801,7 @@ class SummerFlowerProductionPlan(Document):
 		# A plan re-cut to what the sellers confirmed already says what will be
 		# planted. Re-deriving it from the agreement would put back the figure
 		# the deliveries just contradicted.
-		if self.flags.get("plantings_are_confirmed"):
+		if self.flags.get("plantings_are_confirmed") or planted_as_delivered(self, v):
 			return
 		# Approved plantings are what somebody approved. The check used to sit
 		# below the reset, so approving a plan put every planting back to the
@@ -946,12 +946,20 @@ class SummerFlowerProductionPlan(Document):
 			if current:
 				self.protocol = current
 		before = _plants_in(self)
-		_populate(self)
+		if self.get("plan_consignments"):
+			# Its deliveries are its plantings: rebuilt from them, not from
+			# the demand, so plants planted stays what was delivered.
+			rebuild_from_supply(self)
+		else:
+			_populate(self)
 		# A plan rebuilt before anybody had opened the supply card gets the
 		# protocol's houses now. One that already carries rows keeps them:
 		# a rebuild must not quietly overwrite an arrangement somebody typed.
 		seed_supply_from_protocol(self)
 		self.save()
+		if not self.get("plan_consignments"):
+			take_proposed_deliveries(self.name)
+			self.reload()
 		self._warn_if_agreement_stale(before)
 		if was and was != self.protocol:
 			frappe.msgprint(
@@ -2328,7 +2336,34 @@ def build_from_demand(market_demand, farm=None, season_start_year=None,
 	plan.insert()
 	# One variety, one farm, one season, one plan.
 	plan.flags.superseded = supersede_siblings(plan)
+	take_proposed_deliveries(plan.name)
 	return plan.name
+
+
+def planted_as_delivered(plan, v=None):
+	"""Whether the plan's plantings are its deliveries' lifts, planted as delivered."""
+	if not plan.get("plan_consignments"):
+		return False
+	try:
+		v = v or frappe.get_cached_doc("Crop Protocol Version", plan.protocol)
+	except Exception:
+		return False
+	return not _cut_from_a_pool(v)
+
+
+def take_proposed_deliveries(plan):
+	"""Make the proposed deliveries the plan's own, so its plantings are drawn
+	from them: plants planted is then what was delivered, week by week. Not an
+	agreement -- the supply still has to be agreed before the plan is approved.
+	A crop with no supplier named keeps its demand plantings."""
+	from upande_summer_flowers.summer_flowers import delivery_edit
+
+	frappe.db.savepoint("take_proposed_deliveries")
+	try:
+		delivery_edit.start_from_proposal(plan)
+	except frappe.ValidationError:
+		frappe.db.rollback(save_point="take_proposed_deliveries")
+		frappe.clear_messages()
 
 
 def planting_requirement(plan):
@@ -3120,13 +3155,21 @@ def _populate(plan, programme=None):
 		# The block is not free the day the crop comes out: it is fallow, sterilised
 		released = uproot + datetime.timedelta(weeks=turnaround)
 
-		# The ground is sized for what goes INTO it, not for what is left
-		to_plant = plants_to_plant(protocol, wanted_plants)
-		beds, planted, _area = size_planting(protocol, to_plant, min_beds)
-		if not planted:
-			planted = to_plant
-		# And what that planting leaves standing, which is what flushes, what the
-		plants = plants_standing_from(protocol, planted, wanted_plants)
+		if programme is not None:
+			# Delivered material: what goes in the ground is what the lifts
+			# brought, not a demand grossed up for losses and rounded to whole
+			# planting areas. What stands is what establishes from it.
+			planted = cint(wanted_plants)
+			beds = cint(size_planting(protocol, planted, min_beds)[0])
+			plants = plants_standing_from(protocol, planted)
+		else:
+			# The ground is sized for what goes INTO it, not for what is left
+			to_plant = plants_to_plant(protocol, wanted_plants)
+			beds, planted, _area = size_planting(protocol, to_plant, min_beds)
+			if not planted:
+				planted = to_plant
+			# And what that planting leaves standing, which is what flushes, what the
+			plants = plants_standing_from(protocol, planted, wanted_plants)
 		# What the market needs is not trimmed to fit the ground. A planting larger
 		oversize = bool(block_capacity and beds > block_capacity)
 
