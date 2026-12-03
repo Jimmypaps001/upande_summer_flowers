@@ -266,7 +266,7 @@
    "options": "Crop Material Stage"
   },
   {
-   "description": "Altitude, temperature, light \u2014 what makes this farm's curve differ from the same variety elsewhere.",
+   "description": "Altitude, temperature, light — what makes this farm's curve differ from the same variety elsewhere.",
    "fieldname": "climate_note",
    "fieldtype": "Small Text",
    "label": "Why this farm differs"
@@ -336,7 +336,7 @@
    "read_only": 1
   },
   {
-   "description": "Mandatory. Why this amendment was made \u2014 retained for audit.",
+   "description": "Mandatory. Why this amendment was made — retained for audit.",
    "fieldname": "change_reason",
    "fieldtype": "Small Text",
    "label": "Change Reason",
@@ -357,11 +357,10 @@
   },
   {
    "default": "20",
-   "description": "Plants standing per square metre of BED \u2014 the ground the crop actually occupies, not the block it sits in. This and Plants per Bed set the bed size, the plants per block and every per-hectare figure in the protocol.",
+   "description": "Plants standing per square metre of BED — the ground the crop actually occupies, not the block it sits in. This and Plants per Bed set the bed size, the plants per block and every per-hectare figure in the protocol.",
    "fieldname": "plants_per_sqm_net",
    "fieldtype": "Int",
-   "label": "Plants per m\u00b2 of bed (net)",
-   "reqd": 1
+   "label": "Plants per m² of bed (net)"
   },
   {
    "default": "1000",
@@ -375,13 +374,13 @@
    "description": "The smallest planting worth making, as an area. Beds are whole, so this rounds up to whole beds and then to plants.",
    "fieldname": "min_planting_area_sqm",
    "fieldtype": "Float",
-   "label": "Minimum planting area (m\u00b2 net)"
+   "label": "Minimum planting area (m² net)"
   },
   {
-   "description": "The net planted area of one bed. Karen's beds are 50 m\u00b2 each. Plants per bed follows from this and the density.",
+   "description": "The net planted area of one bed. Karen's beds are 50 m² each. Plants per bed follows from this and the density.",
    "fieldname": "sqm_net_per_bed",
    "fieldtype": "Float",
-   "label": "m\u00b2 net per bed",
+   "label": "m² net per bed",
    "precision": "2"
   },
   {
@@ -409,7 +408,7 @@
    "default": "7",
    "fieldname": "weeks_to_pinch",
    "fieldtype": "Int",
-   "label": "Weeks planting \u2192 pinch",
+   "label": "Weeks planting → pinch",
    "reqd": 1
   },
   {
@@ -422,7 +421,7 @@
   {
    "fieldname": "first_harvest_offset_weeks",
    "fieldtype": "Int",
-   "label": "Weeks planting \u2192 first harvest",
+   "label": "Weeks planting → first harvest",
    "read_only": 1
   },
   {
@@ -432,7 +431,7 @@
    "read_only": 1
   },
   {
-   "description": "52 \u00f7 flush interval. The planting returns to the same weeks each year.",
+   "description": "52 ÷ flush interval. The planting returns to the same weeks each year.",
    "fieldname": "harvest_weeks_per_year",
    "fieldtype": "Int",
    "label": "Harvest Weeks Per Year",
@@ -449,7 +448,7 @@
    "description": "Fallow, sterilisation and bed preparation between one crop coming out and the next going in. A single-flush crop is replanted on this rhythm, not the day it is cleared.",
    "fieldname": "turnaround_weeks",
    "fieldtype": "Int",
-   "label": "Turnaround weeks (clear \u2192 replant)",
+   "label": "Turnaround weeks (clear → replant)",
    "non_negative": 1
   },
   {
@@ -457,7 +456,7 @@
    "description": "A crop that cuts every week has no flushes to be timed by, so it says this outright.",
    "fieldname": "weeks_planting_to_first_cut",
    "fieldtype": "Int",
-   "label": "Weeks planting \u2192 first cut",
+   "label": "Weeks planting → first cut",
    "non_negative": 1
   },
   {
@@ -597,7 +596,7 @@
    "description": "Weeks between a cutting going into the propagation house and the rooted plant going to the field.",
    "fieldname": "sticking_to_planting_weeks",
    "fieldtype": "Int",
-   "label": "Weeks sticking \u2192 planting",
+   "label": "Weeks sticking → planting",
    "read_only": 1
   },
   {
@@ -623,12 +622,12 @@
    "default": "31",
    "fieldname": "pots_per_sqm",
    "fieldtype": "Int",
-   "label": "Pots per m\u00b2"
+   "label": "Pots per m²"
   },
   {
    "fieldname": "plants_per_sqm_bench",
    "fieldtype": "Float",
-   "label": "Plants per m\u00b2 of bench",
+   "label": "Plants per m² of bench",
    "precision": "1",
    "read_only": 1
   },
@@ -1068,7 +1067,7 @@
    "depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
    "fieldname": "approval_section",
    "fieldtype": "Section Break",
-   "label": "Summer Flower \u2014 approval and history"
+   "label": "Summer Flower — approval and history"
   },
   {
    "fieldname": "custom_cb_sf_1",
@@ -1232,7 +1231,7 @@
    "depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
    "fieldname": "m1_section",
    "fieldtype": "Section Break",
-   "label": "Method 1 \u2014 how the material is got"
+   "label": "Method 1 — how the material is got"
   },
   {
    "fieldname": "m1_cb",
@@ -1242,13 +1241,13 @@
    "depends_on": "eval:doc.custom_sf_m1_entry",
    "fieldname": "m1_steps_section",
    "fieldtype": "Section Break",
-   "label": "\u2026and then"
+   "label": "…and then"
   },
   {
    "depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
    "fieldname": "m2_section",
    "fieldtype": "Section Break",
-   "label": "Method 2 \u2014 a second way in (optional)"
+   "label": "Method 2 — a second way in (optional)"
   },
   {
    "fieldname": "m2_cb",
@@ -1258,13 +1257,13 @@
    "depends_on": "eval:doc.custom_sf_m2_entry",
    "fieldname": "m2_steps_section",
    "fieldtype": "Section Break",
-   "label": "\u2026and then"
+   "label": "…and then"
   },
   {
    "depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
    "fieldname": "lift_section",
    "fieldtype": "Section Break",
-   "label": "Lifts \u2014 how a consignment is handed over"
+   "label": "Lifts — how a consignment is handed over"
   },
   {
    "depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
@@ -1559,7 +1558,7 @@
    "table_fieldname": null
   }
  ],
- "modified": "2026-10-30 16:00:00.000000",
+ "modified": "2026-12-03 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Crop Protocol Version",
