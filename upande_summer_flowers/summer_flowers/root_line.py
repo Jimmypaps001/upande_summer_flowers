@@ -396,9 +396,12 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 		          "protocol" if _states_a_split(rows) else "default")
 
 	# Asked of the stages this crop is actually bought at. The card was written
-	primary = (ways[0] if ways else
+	# The bought-in-consignments way, not whichever carries the bigger share:
+	# on a 50/50 or roots-heavy crop the TC was worked out at the roots rate.
+	bought = supply_stage(v)
+	primary = (bought if bought in ways else ways[0] if ways else
 	           next((r.stage for r in rows if r.get("stage")), "TC"))
-	secondary = ways[1] if len(ways) > 1 else LIFT_STAGE
+	secondary = next((w for w in ways if w != primary), LIFT_STAGE)
 	tc_weeks = _weeks_for(rows, primary)
 	root_weeks = _weeks_for(rows, secondary)
 	tc_lead = _lead_for(rows, primary)
@@ -963,9 +966,39 @@ def plants_per_unit_at_plant(version, stage=None):
 	     else frappe.get_cached_doc("Crop Protocol Version", version))
 	rows = cp.route_rows(v) or []
 	ways = _ways_in(v)
-	stage = stage or (ways[0] if ways else
+	stage = stage or supply_stage(v) or (ways[0] if ways else
 	                  next((r.stage for r in rows if r.get("stage")), "TC"))
 	return _plants_at_planting(rows, stage)
+
+
+def supply_stage(version):
+	"""The stage the deliveries are bought as: the route's first bought stage."""
+	from upande_summer_flowers.summer_flowers import sourcing
+
+	try:
+		return sourcing.route_plan(version).get("entry_stage")
+	except Exception:
+		return None
+
+
+def supply_fraction(version):
+	"""The part of the plants the deliveries carry. On a crop that comes in two
+	ways the deliveries bring only their own way's share; the rest comes as
+	roots (or whatever the other way is), not as more of the same."""
+	from upande_summer_flowers.summer_flowers import sourcing
+
+	try:
+		ways = sourcing.entry_ways(version) or []
+	except Exception:
+		return 1.0
+	if len(ways) < 2:
+		return 1.0
+	stage = supply_stage(version)
+	total = sum(flt(w.get("share_pct")) for w in ways)
+	mine = sum(flt(w.get("share_pct")) for w in ways if w.get("stage") == stage)
+	if total <= 0 or mine <= 0:
+		return 1.0
+	return min(1.0, mine / total)
 
 
 def _plants_at_planting(rows, stage):

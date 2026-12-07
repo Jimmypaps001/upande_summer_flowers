@@ -2618,6 +2618,11 @@ def programme_from_supply(plan):
 				out[-1] = (out[-1][0], out[-1][1] + got)
 				continue
 			out.append((when, got))
+	# The deliveries carry only their own way's share. The other way (roots)
+	# plants alongside them in the same weeks, in the protocol's proportion.
+	frac = flt(rl.supply_fraction(v))
+	if 0 < frac < 1.0:
+		out = [(when, int(round(got / frac))) for when, got in out]
 	return sorted(out)
 
 

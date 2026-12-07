@@ -1171,6 +1171,19 @@ def _wanted_by_week(plan):
 	pooled = _pool_build_up(plan)
 	if pooled is not None:
 		return pooled
+	# Deliveries bring their own way's share of the plants; on a two-way crop
+	# the rest comes the other way and is not ordered from these houses.
+	from upande_summer_flowers.summer_flowers import root_line as rl
+
+	frac = rl.supply_fraction(plan.protocol) if plan.get("protocol") else 1.0
+	if frac < 1.0:
+		return {k: int(math.ceil(q * frac - 1e-9))
+		        for k, q in _wanted_all_ways(plan).items() if q}
+	return _wanted_all_ways(plan)
+
+
+def _wanted_all_ways(plan):
+	"""{Monday of the planting week: plants to plant, whichever way they come}."""
 	out = {}
 	for b in plan.plan_blocks:
 		if not cint(b.is_new_planting) or not b.get("planting_date"):
