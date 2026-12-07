@@ -495,8 +495,7 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 		to_plant = (int(round(planting * by_tc / float(week_plants)))
 		            if (week_plants and by_tc) else 0)
 		# What one bought unit puts IN THE GROUND: what it finally becomes, less
-		per_unit_at_plant = ((per_unit_one / establish)
-		                     if establish > 0 else per_unit_one)
+		per_unit_at_plant = _plants_at_planting(rows, primary)
 		units_one = (int(math.ceil(to_plant / per_unit_at_plant - 1e-9))
 		             if (to_plant and per_unit_at_plant > 0) else 0)
 		# The week as a ladder down from what is bought to what is left
@@ -954,11 +953,10 @@ def _lifts_of(units, to_plant, arrives, waves):
 def plants_per_unit_at_plant(version, stage=None):
 	"""Plants one bought unit puts IN the ground, after the losses before it.
 
-	The one figure the material card and the supply card have to share. The
-	supply card used to divide by the protocol's cuttings-per-plant instead,
-	which already carries the establishment loss -- so it bought for what
-	would stand rather than for what would be planted, and quoted roughly half
-	the order the material card did."""
+	Walks the route up to the field and stops: the Plants row's loss is the
+	field establishment, which happens after planting, so it never comes off
+	what is planted. Working it out as standing / establishment gave the wrong
+	answer whenever the version's establishment differed from that row."""
 	from upande_summer_flowers.summer_flowers import crop_protocol as cp
 
 	v = (version if hasattr(version, "get")
@@ -967,16 +965,24 @@ def plants_per_unit_at_plant(version, stage=None):
 	ways = _ways_in(v)
 	stage = stage or (ways[0] if ways else
 	                  next((r.stage for r in rows if r.get("stage")), "TC"))
-	per_unit = _plants_per_unit_from(rows, stage)
-	# Through the same loss account the week loop uses, because a protocol can
-	# state an establishment loss that its route does not apply -- and reading
-	# the percentage straight off the version applied it anyway, which is how
-	# the supply card came to quote 5% fewer units than the material card.
-	account = _loss_account(v, rows, stage)
-	pct = (flt((account.get("stated") or {}).get("field_establishment_pct"))
-	       if account.get("establishment_applies") else 0.0)
-	establish = (pct / 100.0) if pct else 1.0
-	return (per_unit / establish) if establish > 0 else per_unit
+	return _plants_at_planting(rows, stage)
+
+
+def _plants_at_planting(rows, stage):
+	"""Plants one unit of `stage` becomes on the day it is planted."""
+	seen, out = False, 1.0
+	for r in rows:
+		st = r.get("stage") or ""
+		if st == stage and not seen:
+			seen = True
+		if not seen:
+			continue
+		if st == "Plants":
+			break
+		lift = flt(r.get("returns_per_plant") or 0)
+		out *= lift if lift > 0 else flt(r.get("yields_per_unit") or 1)
+		out *= 1.0 - flt(r.get("loss_pct") or 0) / 100.0
+	return out
 
 
 def _survival(form="Tissue Culture", version=None):

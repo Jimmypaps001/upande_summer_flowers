@@ -21,10 +21,6 @@ def bed_sqm_per_ha():
 	return _b(BED_SQM_PER_HA)
 
 
-# What a stage is assumed to lose when the protocol does not say. Five per
-DEFAULT_STAGE_LOSS_PCT = 5.0
-
-
 class CropProtocolVersion(Document):
 	def guard_snapshot_only(self):
 		"""A version is written by approving a Crop Protocol, and by nothing else."""
@@ -158,6 +154,26 @@ class CropProtocolVersion(Document):
 		if order is not None:
 			self.tc_order_loss_pct = round(order, 4)
 
+		# Field establishment is the Plants row's loss: the one figure the
+		# plan's arithmetic walks. A version that kept its own (or the old 95%
+		# allowance) planned standing plants off a number the route never said.
+		def field_loss(chain):
+			for stage, _rows in chain:
+				if stage.stage == "Plants":
+					return flt(stage.loss_pct)
+			return None
+
+		field = weighted(field_loss)
+		if field is not None:
+			self.field_establishment_pct = round(100.0 - field, 4)
+
+		ways = list(self.get("ways") or [])
+		rooted = [(flt(w.rooting_success_pct), flt(w.share_pct) or 1.0)
+		          for w in ways if flt(w.rooting_success_pct)]
+		if rooted:
+			self.rooting_success_pct = round(
+				sum(p * w for p, w in rooted) / sum(w for _p, w in rooted), 4)
+
 	def set_variety(self):
 		if self.crop_protocol:
 			self.variety = frappe.db.get_value("Crop Protocol", self.crop_protocol, "variety")
@@ -278,6 +294,9 @@ class CropProtocolVersion(Document):
 			for sr in rows:
 				if sr.step:
 					steps.setdefault(sr.step, sr)
+		# The losses come off the stages, so they are read even on a route
+		# with no steps under its stages.
+		self._set_losses_from_roads(blocks)
 		if not steps:
 			return
 
@@ -296,7 +315,6 @@ class CropProtocolVersion(Document):
 		# explanation ladder -- and taking the first road's figure for all of
 		# them meant a crop bought two ways was sized on one of them. Weighted
 		# by the share of the order each road carries.
-		self._set_losses_from_roads(blocks)
 
 		# The supplier lead is the Suppliers table's, and nothing else's.
 		from upande_summer_flowers.summer_flowers import leads
@@ -485,18 +503,12 @@ class CropProtocolVersion(Document):
 				indicator="orange", title=_("Check grade split"),
 			)
 
-		# A stage nobody has measured still loses plants, so a blank takes the
-		# house allowance. A figure somebody typed is an answer and is kept --
-		# 100 included. Treating 100 as "nobody filled this in" meant a farm
-		# that said a stage loses nothing had 95% written back over it on every
-		# save, through the derivation that copies the version's read-only
-		# fields onto the protocol.
+		# A loss nobody stated is no loss. Blanks used to take a 5% house
+		# allowance, so a protocol saying 0% rejects still planned with 5%.
 		if not flt(self.rooting_success_pct):
-			self.rooting_success_pct = 100.0 - DEFAULT_STAGE_LOSS_PCT
+			self.rooting_success_pct = 100.0
 		if not flt(self.field_establishment_pct):
-			self.field_establishment_pct = 100.0 - DEFAULT_STAGE_LOSS_PCT
-		if not flt(self.cutting_reject_pct):
-			self.cutting_reject_pct = DEFAULT_STAGE_LOSS_PCT
+			self.field_establishment_pct = 100.0
 
 		rooting = (self.rooting_success_pct or 100) / 100
 		field = (self.field_establishment_pct or 100) / 100
