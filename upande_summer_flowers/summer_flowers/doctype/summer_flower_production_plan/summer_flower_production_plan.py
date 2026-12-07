@@ -2585,9 +2585,17 @@ def programme_from_supply(plan):
 	# times what was bought.
 	min_beds = cint(v.min_planting_beds_derived) or 1
 	floor = cint(size_planting(v, 1, min_beds)[1])
+	# What is bought is TC; what it plants is the protocol's to say. The plants
+	# stored on a delivery were worked out on the version in force when it was
+	# saved, so they are worked out again here -- otherwise a corrected
+	# protocol never reaches a plan that already has its deliveries.
+	from upande_summer_flowers.summer_flowers import root_line as rl
+	per_unit = flt(rl.plants_per_unit_at_plant(v))
 	by_house, out = {}, []
 	for c in rows:
 		at = getdate(c.lands_date) if c.get("lands_date") else None
+		if cint(c.get("units")) and per_unit > 0:
+			c.plants = int(round(cint(c.units) * per_unit))
 		plants = cint(c.get("plants"))
 		if not at or plants <= 0:
 			continue
