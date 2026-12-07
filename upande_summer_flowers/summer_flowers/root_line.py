@@ -458,11 +458,14 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 	# Where our own unit raises it, the roots are chosen by the trough and the
 	troughs = None
 	if not one_way:
-		troughs = _by_the_trough(plan, v, weeks, sorted(weeks), share_by_week,
-		                         per_root)
+		# Troughs deliver plants to PLANT; the weeks here count plants standing.
+		_est = flt(v.field_establishment_pct) / 100.0 or 1.0
+		troughs = roots_by_trough(
+			plan, v, {k: int(round(cint(weeks[k]["plants"]) / _est)) for k in weeks},
+			1.0 - share)
 		if troughs:
 			for land in weeks:
-				got = cint(troughs["delivered"].get(land, 0))
+				got = int(round(cint(troughs["delivered"].get(land, 0)) * _est))
 				share_by_week[land] = max(0, cint(weeks[land]["plants"]) - got)
 
 	# What one bought unit of the first way becomes, and what survives the first
@@ -578,6 +581,14 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 	             if not r["is_planting_week"] and r["plants"]]
 	for r in lift_only:
 		r["after"] = min(x["consignment"] for x in r["from"])
+
+	# Where troughs set the roots, they come out of the coldstore by the
+	# setting, not week by week off the plantings.
+	if troughs:
+		root_pulls = {}
+		for t in troughs["settings"]:
+			k = str(t["set_week"])
+			root_pulls[k] = root_pulls.get(k, 0) + cint(t["roots"])
 
 	ordered = sorted(weeks)
 	# What the card says to BUY, worked out once so the boxes, the tiles and the
@@ -708,14 +719,7 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 			# Same shape as the one-order line below it: the card tells the
 			# reader when the order lands and how many times it is drawn on,
 			# and this branch used to leave both blank.
-			[{"week": _back(troughs["settings"][0]["set_week"], root_lead),
-			  "week_iso": iso(_back(troughs["settings"][0]["set_week"], root_lead)),
-			  "roots": cint(troughs["roots_total"]),
-			  "arrives": str(troughs["settings"][0]["set_week"]),
-			  "arrives_iso": iso(troughs["settings"][0]["set_week"]),
-			  "drawn_from": str(troughs["settings"][0]["set_week"]),
-			  "drawn_to": str(troughs["settings"][-1]["set_week"]),
-			  "withdrawals": len(troughs["settings"])}]
+			_root_orders_by_setting(troughs["settings"], root_lead)
 			if troughs else _root_order(root_pulls, root_lead)),
 		# Out of store in trough-fulls, lifted out to the weeks that want them.
 		"root_batches": [] if troughs else _root_batches(
@@ -737,9 +741,12 @@ def arrival_plan(plan, tc_share=None, returns_per_plant=None,
 		             "plants": troughs["plants_total"],
 		             "share_wanted": troughs["share_wanted"],
 		             # Weeks as text, like every other week on this card: the
+		             "troughs_set": troughs.get("troughs_set"),
 		             "settings": [{"set_week": str(t["set_week"]),
 		                           "set_week_iso": iso(t["set_week"]),
 		                           "capacity_plants": t["capacity_plants"],
+		                           "plants": t.get("plants"),
+		                           "fill_pct": t.get("fill_pct"),
 		                           "roots": t["roots"],
 		                           "deliveries": [{"week": str(d["week"]),
 		                                           "week_iso": iso(d["week"]),
@@ -1070,28 +1077,40 @@ def _root_lifts(v):
 	        if (L.form or "").strip().lower().startswith("root")]
 
 
-def _by_the_trough(plan, v, weeks, ordered, share_by_week, per_root):
-	"""Re-cut the root share into whole troughs, where our own unit raises it."""
+def roots_by_trough(plan, v, need, roots_share):
+	"""The roots' part of the plan, timed in whole troughs, where our own unit
+	raises it: {settings, delivered {week: plants to plant}, ...} or None.
+
+	need is {Monday: plants to plant that week, all ways}."""
+	from upande_summer_flowers.summer_flowers import crop_protocol as cp
 	from upande_summer_flowers.summer_flowers import trough_plan
 
+	if not plan or not (0 < flt(roots_share) <= 1):
+		return None
 	unit = _internal_unit(plan)
 	caps = _trough_capacities(unit)
 	lifts = _root_lifts(v)
-	if not caps or not lifts or not (per_root > 0):
+	if not caps or not lifts:
 		return None
-	wanted = {k: max(0, cint(weeks[k]["plants"]) - cint(share_by_week.get(k, 0)))
-	          for k in ordered}
-	budget = sum(wanted.values())
-	if budget <= 0:
+	rows = cp.route_rows(v) or []
+	stage = _roots_stage(v)
+	per_root = _plants_at_planting(rows, stage) if stage else 0
+	if not (per_root > 0):
 		return None
-	out = trough_plan.plan_troughs(wanted, ordered, lifts, caps, per_root,
-	                               budget_plants=budget)
+	out = trough_plan.plan_troughs(need, lifts, caps, per_root, roots_share)
 	if not out["settings"]:
 		return None
 	out["unit"] = unit
 	out["troughs_owned"] = len(caps)
-	out["share_wanted"] = budget
+	out["share_wanted"] = out.get("share_target")
 	return out
+
+
+def _roots_stage(v):
+	"""The way in that is not the deliveries' -- the roots, on a two-way crop."""
+	ways = _ways_in(v)
+	bought = supply_stage(v)
+	return next((w for w in ways if w != bought), None)
 
 
 def _root_batches(weeks, ordered, per_root, root_weeks, lifts):
@@ -1154,6 +1173,32 @@ def _root_batches(weeks, ordered, per_root, root_weeks, lifts):
 			"lifts": rows,
 		})
 	return out
+
+
+# Roots keep in the coldstore up to a year; a setting further out than that
+# from the order's arrival starts an order of its own.
+ROOT_STORE_WEEKS = 52
+
+
+def _root_orders_by_setting(settings, lead_weeks):
+	"""The root orders behind the trough settings, none kept over a year."""
+	out, cur = [], None
+	for t in sorted(settings, key=lambda x: getdate(x["set_week"])):
+		at = getdate(t["set_week"])
+		if cur is None or (at - cur["_first"]).days // 7 >= ROOT_STORE_WEEKS:
+			cur = {"_first": at, "roots": 0, "withdrawals": 0, "_last": at}
+			out.append(cur)
+		cur["roots"] += cint(t["roots"])
+		cur["withdrawals"] += 1
+		cur["_last"] = at
+	rows = []
+	for o in out:
+		placed = _back(o["_first"], lead_weeks)
+		rows.append({"week": str(placed), "week_iso": iso(placed), "roots": o["roots"],
+		             "arrives": str(o["_first"]), "arrives_iso": iso(o["_first"]),
+		             "drawn_from": str(o["_first"]), "drawn_to": str(o["_last"]),
+		             "withdrawals": o["withdrawals"]})
+	return rows
 
 
 def _root_order(pulls, lead_weeks):

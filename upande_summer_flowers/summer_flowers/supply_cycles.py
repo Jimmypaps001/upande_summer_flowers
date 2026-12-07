@@ -1176,10 +1176,18 @@ def _wanted_by_week(plan):
 	from upande_summer_flowers.summer_flowers import root_line as rl
 
 	frac = rl.supply_fraction(plan.protocol) if plan.get("protocol") else 1.0
-	if frac < 1.0:
-		return {k: int(math.ceil(q * frac - 1e-9))
-		        for k, q in _wanted_all_ways(plan).items() if q}
-	return _wanted_all_ways(plan)
+	everything = _wanted_all_ways(plan)
+	if frac >= 1.0:
+		return everything
+	# Where our own unit sets the roots in troughs, TC is what each week still
+	# needs once the troughs have handed over; otherwise the protocol's share.
+	v = frappe.get_cached_doc("Crop Protocol Version", plan.protocol)
+	troughs = rl.roots_by_trough(plan, v, everything, 1.0 - frac)
+	if troughs:
+		got = troughs["delivered"]
+		return {k: q - cint(got.get(k, 0)) for k, q in everything.items()
+		        if q - cint(got.get(k, 0)) > 0}
+	return {k: int(math.ceil(q * frac - 1e-9)) for k, q in everything.items() if q}
 
 
 def _wanted_all_ways(plan):

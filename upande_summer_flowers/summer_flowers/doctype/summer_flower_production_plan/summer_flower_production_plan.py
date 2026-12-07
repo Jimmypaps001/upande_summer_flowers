@@ -2619,10 +2619,21 @@ def programme_from_supply(plan):
 				continue
 			out.append((when, got))
 	# The deliveries carry only their own way's share. The other way (roots)
-	# plants alongside them in the same weeks, in the protocol's proportion.
+	# plants alongside them: what the troughs hand over where our own unit sets
+	# them, otherwise the protocol's proportion of each week.
 	frac = flt(rl.supply_fraction(v))
 	if 0 < frac < 1.0:
-		out = [(when, int(round(got / frac))) for when, got in out]
+		from upande_summer_flowers.summer_flowers import supply_cycles as sc
+
+		troughs = rl.roots_by_trough(plan, v, sc._wanted_all_ways(plan), 1.0 - frac)
+		if troughs:
+			merged = {}
+			for when, got in out + [(getdate(w), cint(q))
+			                        for w, q in troughs["delivered"].items()]:
+				merged[when] = merged.get(when, 0) + got
+			out = list(merged.items())
+		else:
+			out = [(when, int(round(got / frac))) for when, got in out]
 	return sorted(out)
 
 
