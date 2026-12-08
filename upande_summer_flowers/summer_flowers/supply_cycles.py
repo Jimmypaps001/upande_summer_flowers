@@ -776,10 +776,18 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 	uniform = len(set(cyc)) <= 1
 	# How a consignment is handed over. A lifted crop never gets the whole
 	# delivery in one week: 90% at seven weeks, 10% at eight.
+	# Only the delivered form's lifts: on a two-way crop the roots' own lifts
+	# (sixteen weeks and more) sit in the same table and are not these.
+	from upande_summer_flowers.summer_flowers import route_ways as _rw
+	from upande_summer_flowers.summer_flowers import sourcing as _src
+
+	_form = _rw.LIFT_FORM.get(_src.route_plan(v).get("entry_stage"))
+	_mine = [r for r in (v.get("lifts") or [])
+	         if not _form or not r.get("form") or r.get("form") == _form]
 	lifts = [{"lift_no": cint(r.get("lift_no")) or i + 1,
 	          "weeks_after": cint(r.get("weeks_after_arrival")),
 	          "share_pct": flt(r.get("share_pct"))}
-	         for i, r in enumerate(v.get("lifts") or [])]
+	         for i, r in enumerate(_mine)]
 	lift_total = sum(x["share_pct"] for x in lifts)
 	if lifts and lift_total <= 0:
 		lifts = []
@@ -796,6 +804,9 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 	first, last = weeks[0], weeks[-1]
 	span_weeks = (getdate(last) - getdate(first)).days // 7 + 1
 
+	lift_span = ((max(cint(x["weeks_after"]) for x in lifts)
+	              - min(cint(x["weeks_after"]) for x in lifts)) if lifts else 0)
+
 	def _beat(gap, phase=0):
 		# How many whole cycles fit the span, which is the farm's own sum: a
 		# 53-week year at a four-week cycle is thirteen deliveries, not the
@@ -805,8 +816,15 @@ def proposal(plan_doc, version=None, shares=None, second_half=None, cycles=None)
 		if not gap:
 			return list(weeks)
 		phase = cint(phase) % gap
-		return [add_days(first, 7 * (phase + gap * i))
-		        for i in range(max(1, (span_weeks - phase) // gap))]
+		count = max(1, (span_weeks - phase) // gap)
+		# But a delivery only plants in its own lifts' weeks. Where the last
+		# one cannot reach the last planting weeks, the plan is rebuilt with
+		# all of them crammed into that one delivery -- which is how a season's
+		# tail came to be two deliveries of 120,000 TC. One more comes instead.
+		while (phase + gap * (count - 1) + lift_span < span_weeks - 1
+		       and phase + gap * count <= span_weeks - 1):
+			count += 1
+		return [add_days(first, 7 * (phase + gap * i)) for i in range(count)]
 
 	# Which week each house BEGINS on. A supplier states the gap between its
 	# deliveries, never the week its rhythm starts, so every house used to

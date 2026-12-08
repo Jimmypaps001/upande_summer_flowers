@@ -9,6 +9,14 @@ from upande_summer_flowers.summer_flowers.simplex import minimise
 # Above this the tableau costs more than the answer is worth, so a long horizon
 MAX_SOLVE_WEEKS = 70
 
+# The fewest plants is a lumpy answer: a linear programme plants in as few
+# weeks as it can, so a season's tail came out as two plantings of 100,000 and
+# the deliveries behind them as two of 120,000 TC. A week's planting is capped
+# at a few times the season's average, as long as that costs no more than this
+# share of extra plants.
+SMOOTH_COST = 0.03
+SMOOTH_FACTORS = (2.0, 3.0, 4.0)
+
 
 def plan_cohorts(rates, demand, standing=None, band=0.10, season_floor=True,
                  earliest_start=None, rounding_plants=1, allowed_starts=None):
@@ -112,10 +120,15 @@ def _solve(rates, demand, standing, band, season_floor, earliest_start, step=1.0
 			report["weeks_out_of_reach"].sort()
 
 	# Plants are whole, and a cohort is rounded up again to something plantable
+	used = {}
+
 	def attempt(guess):
 		rows, rhs = _rows(a, demand, standing, band, season_floor, weeks, n,
 		                  sum(rates) * max(0.0, guess), skip=out_of_reach)
-		return minimise([1.0] * n, rows, rhs) if rows else None
+		got = minimise([1.0] * n, rows, rhs) if rows else None
+		if got is not None:
+			used["rows"], used["rhs"] = rows, rhs
+		return got
 
 	x = attempt(step)
 	if x is None:
@@ -139,9 +152,35 @@ def _solve(rates, demand, standing, band, season_floor, earliest_start, step=1.0
 		x = minimise([1.0] * n, rows, rhs) if rows else None
 	if x is None:
 		return {}
+	if used.get("rows"):
+		x = _smoothed(x, starts, used["rows"], used["rhs"], report)
 
 	# Plants are whole, and a part-plant rounds up: under-planting to save a
 	return {s: int(math.ceil(p)) for s, p in zip(starts, x) if math.ceil(p) >= 1}
+
+
+def _smoothed(x, starts, rows, rhs, report=None):
+	"""The same programme with no week planting more than a few times the
+	season's average, where the demand allows it and it costs little; otherwise
+	the programme as it was. A week the demand really needs big -- the season's
+	opening, say -- makes every cap impossible, and then nothing changes."""
+	n = len(x)
+	total = sum(x)
+	on = [s for s, p in zip(starts, x) if p >= 1]
+	if total <= 0 or len(on) < 2:
+		return x
+	average = total / float(max(on) - min(on) + 1)
+	for factor in SMOOTH_FACTORS:
+		cap = average * factor
+		if cap >= max(x):
+			return x
+		y = minimise([1.0] * n, rows + [[1.0 if i == j else 0.0 for i in range(n)]
+		                                for j in range(n)], rhs + [cap] * n)
+		if y is not None and sum(y) <= total * (1.0 + SMOOTH_COST):
+			if report is not None:
+				report["weekly_cap_plants"] = int(math.ceil(cap))
+			return y
+	return x
 
 
 def _rows(a, demand, standing, band, season_floor, weeks, n, allowance,
