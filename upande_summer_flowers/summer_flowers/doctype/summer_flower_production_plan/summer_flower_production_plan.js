@@ -237,9 +237,29 @@ function render_sheet(frm) {
 		args: { plan: frm.doc.name },
 		callback: (r) => {
 			if (!r.message) return;
-			wrap.html(sheet_html(r.message));
+			const draw = () => {
+				wrap.html(sheet_html(r.message));
+				wrap.find("[data-sheet-col]").on("change", function () {
+					const hidden = sheet_hidden();
+					if (this.checked) delete hidden[this.dataset.sheetCol];
+					else hidden[this.dataset.sheetCol] = 1;
+					localStorage.setItem(SHEET_HIDDEN, JSON.stringify(hidden));
+					draw();
+				});
+			};
+			draw();
 		},
 	});
+}
+
+// The sheet's columns someone has switched off, kept in this browser.
+const SHEET_HIDDEN = "sf_plan_sheet_hidden_cols";
+function sheet_hidden() {
+	try {
+		return JSON.parse(localStorage.getItem(SHEET_HIDDEN) || "{}") || {};
+	} catch (e) {
+		return {};
+	}
 }
 
 function sheet_html(d) {
@@ -267,7 +287,19 @@ function sheet_html(d) {
 		["Block", (p) => esc(p.block)],
 		["Area planted (m²)", (p) => fmt(p.net_area_sqm), true],
 	]);
-	let h = `<div style="overflow-x:auto"><table class="table table-bordered table-sm"
+	const all = lead.slice();
+	const hidden = sheet_hidden();
+	const key = (c) => c[0].replace(/ \(.*\)$/, "");
+	lead.splice(0, lead.length, ...all.filter((c) => !hidden[key(c)]));
+	if (!lead.length) lead.push(["", () => ""]);
+	let picker = `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-bottom:6px;font-size:11px">`
+		+ `<b>${__("Columns")}</b>`;
+	all.forEach((c) => {
+		picker += `<label style="margin:0;font-weight:normal"><input type="checkbox" data-sheet-col="${esc(key(c))}"`
+			+ `${hidden[key(c)] ? "" : " checked"} style="vertical-align:middle"> ${esc(c[0])}</label>`;
+	});
+	picker += `</div>`;
+	let h = picker + `<div style="overflow-x:auto"><table class="table table-bordered table-sm"
 		style="font-size:11px;white-space:nowrap">`;
 
 	h += `<thead><tr><th colspan="${lead.length}"></th>`;
@@ -298,7 +330,7 @@ function sheet_html(d) {
 	const tot = { "Plants planted": d.plantings.reduce((a, p) => a + (p.plants_to_plant || 0), 0),
 		[`Standing (${est}%)`]: t.plants, "Area planted (m²)": t.net_area_sqm };
 	h += `<tr style="font-weight:bold">` + lead.map((c, i) =>
-		`<td${c[2] ? ' class="text-right"' : ""}>${i === 0 ? "TOTAL" : (c[0] in tot ? fmt(tot[c[0]]) : "")}</td>`).join("")
+		`<td${c[2] ? ' class="text-right"' : ""}>${c[0] in tot ? fmt(tot[c[0]]) : (i === 0 ? "TOTAL" : "")}</td>`).join("")
 		+ `<td colspan="${cols}"></td>
 		<td class="text-right">${fmt(t.season)}</td>
 		<td class="text-right">${fmt(t.after_season)}</td>
