@@ -1035,7 +1035,7 @@
    "in_standard_filter": 1,
    "insert_after": "custom_sf_change_reason",
    "label": "Growing Cycle",
-   "mandatory_depends_on": "eval:doc.crop_type==\"Summer Flowers\"",
+   "mandatory_depends_on": "eval:doc.crop_type==\"Summer Flowers\" && !(doc.custom_sf_flush_schedule || []).length",
    "modified": "2026-10-28 12:00:00",
    "module": "Summer Flowers",
    "name": "Crop Protocol-custom_sf_growing_cycle",
@@ -5887,7 +5887,7 @@
    "field_name": "weeks_between_flushes",
    "property": "mandatory_depends_on",
    "property_type": "Data",
-   "value": "eval:doc.crop_type==\"Summer Flowers\""
+   "value": "eval:doc.crop_type==\"Summer Flowers\" && !(doc.custom_sf_flush_schedule || []).length"
   },
   {
    "doc_type": "Crop Protocol",

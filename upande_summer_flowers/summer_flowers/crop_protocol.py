@@ -280,6 +280,24 @@ def before_validate(doc, method=None):
 
 	# Early, so that everything downstream -- the derivation, the native mirror,
 	spread_life_over_flushes(doc)
+	fill_cycle_from_flushes(doc)
+
+
+def fill_cycle_from_flushes(doc):
+	"""With flush rows typed, the cycle and the interval are read off them."""
+	if not is_summer_flower(doc):
+		return
+	rows = sorted((doc.get("custom_sf_flush_schedule") or []), key=lambda r: cint(r.flush_number))
+	if not rows:
+		return
+	if not doc.get("custom_sf_growing_cycle"):
+		cutting = [r for r in rows if flt(r.stems_per_plant) or flt(r.get("pct_of_life"))]
+		doc.custom_sf_growing_cycle = ("Single flush cycle" if len(cutting) == 1
+		                               else "Perennial - distinct flushes")
+	if not cint(doc.get("weeks_between_flushes")):
+		weeks = [cint(r.get("weeks_from_planting")) for r in rows]
+		gaps = sorted({b - a for a, b in zip(weeks, weeks[1:]) if b > a})
+		doc.weeks_between_flushes = gaps[0] if gaps else 1
 
 
 def spread_life_over_flushes(doc):
