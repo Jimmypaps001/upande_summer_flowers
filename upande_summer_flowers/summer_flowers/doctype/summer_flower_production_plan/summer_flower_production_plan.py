@@ -76,6 +76,11 @@ class SummerFlowerProductionPlan(Document):
 
 	def before_submit(self):
 		"""Materials are agreed before approval, not after."""
+		from upande_summer_flowers.summer_flowers.doctype.summer_flower_propagation_plan.summer_flower_propagation_plan import (
+			check_season_free,
+		)
+
+		check_season_free(self)
 		if not any(cint(b.is_new_planting) for b in self.plan_blocks):
 			return
 		# Who supplies it and on what cycles is part of the agreement, not a
@@ -228,11 +233,13 @@ class SummerFlowerProductionPlan(Document):
 		"""Rebuild the propagation plan this crop and season already has."""
 		from upande_summer_flowers.summer_flowers.doctype \
 			.summer_flower_propagation_plan.summer_flower_propagation_plan import (
-				build_from_plan,
+				SeasonTaken, build_from_plan,
 			)
 
 		try:
 			out = build_from_plan(self.name, as_dict=True)
+		except SeasonTaken:
+			raise
 		except Exception:
 			frappe.log_error(frappe.get_traceback(),
 			                 "Propagation plan for %s" % self.name)
@@ -973,7 +980,17 @@ class SummerFlowerProductionPlan(Document):
 			 "season_start_year": season_year(self.season_start_year),
 			 "status": ["!=", "Rejected"], "docstatus": 0}, "name")
 		if existing:
-			self.ensure_propagation()
+			from upande_summer_flowers.summer_flowers.doctype.summer_flower_propagation_plan.summer_flower_propagation_plan import (
+				SeasonTaken,
+			)
+
+			try:
+				self.ensure_propagation()
+			except SeasonTaken as e:
+				# Regenerating a duplicate still refreshes this plan; it just
+				# leaves the other plan's propagation alone, and says so.
+				frappe.clear_last_message()
+				frappe.msgprint(str(e), indicator="orange", title=_("Another plan has this season"))
 		return self.name
 
 

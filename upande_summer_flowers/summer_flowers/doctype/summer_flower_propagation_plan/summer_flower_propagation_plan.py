@@ -664,6 +664,39 @@ class SummerFlowerPropagationPlan(Document):
 			"protocol_stale": cint(pp.get("protocol_stale") or 0),
 		}
 
+class SeasonTaken(frappe.ValidationError):
+	pass
+
+
+def season_holder(prop, production_plan):
+	"""The other live production plan a propagation plan belongs to, if any."""
+	other = prop.production_plan
+	if not other or other == production_plan:
+		return None
+	return other if (frappe.db.get_value("Summer Flower Production Plan", other, "docstatus") or 2) < 2 else None
+
+
+def check_season_free(plan):
+	"""Refuse a production plan whose units already propagate this variety and
+	season for another live production plan."""
+	from upande_summer_flowers.summer_flowers.delivery_edit import own_units_for
+
+	for unit in own_units_for(plan):
+		for p in frappe.get_all("Summer Flower Propagation Plan",
+		                        filters={"variety": plan.variety, "propagation_unit": unit,
+		                                 "season_start_year": season_year(plan.season_start_year),
+		                                 "status": ["!=", "Rejected"], "docstatus": ["<", 2]},
+		                        fields=["name", "production_plan"]):
+			other = season_holder(p, plan.name)
+			if other:
+				frappe.throw(_(
+					"{0} at {1} in season {2} is already propagated under {3} ({4}). "
+					"{5} is a second production plan for the same variety and season. "
+					"Cancel one of the two, then try again."
+				).format(plan.variety, unit, plan.season_start_year, other, p.name, plan.name),
+					title=_("Another plan has this season"), exc=SeasonTaken)
+
+
 @frappe.whitelist()
 def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 	"""The propagation plan for a variety, season and unit: create or rebuild it."""
@@ -692,6 +725,17 @@ def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 
 	if existing:
 		d = frappe.get_doc("Summer Flower Propagation Plan", existing)
+		# Another live production plan already holds this unit's season: two
+		# plans for one variety and season. Taking its propagation plan would
+		# leave that one with nothing behind it, so say so instead.
+		if season_holder(d, production_plan):
+			frappe.throw(_(
+				"{0} at {1} in season {2} is already propagated under {3} ({4}). "
+				"{5} is a second production plan for the same variety and season. "
+				"Cancel one of the two, then try again."
+			).format(plan.variety, propagation_unit, plan.season_start_year,
+			         d.production_plan, d.name, production_plan),
+				title=_("Another plan has this season"), exc=SeasonTaken)
 		if d.docstatus:
 			frappe.throw(_(
 				"{0} is already submitted, so it cannot be rebuilt. Cancel and amend it "
