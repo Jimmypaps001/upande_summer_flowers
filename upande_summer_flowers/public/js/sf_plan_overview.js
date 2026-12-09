@@ -407,6 +407,32 @@
 					+ `<td class="r">${num(sum("standing"))}</td><td></td>` });
 	}
 
+	// A crop cut from its own mothers: the weeks to cut, and where the cuttings go.
+	function cutting(d) {
+		const m = d.motherstock;
+		if (!m) return "";
+		const yr = yearOf(d);
+		const rows = (m.weeks || []).filter((r) => inYear(yr, r.week));
+		const facts = [m.tc && `${num(m.tc)} TC`, m.tc_arrives && `arrives ${esc(m.tc_arrives)}`,
+			m.first_cut && `first cut ${esc(m.first_cut)}`, m.peak_mothers && `${num(m.peak_mothers)} mothers at the peak`,
+			m.cleared && `cleared ${esc(m.cleared)}`].filter(Boolean).join(" · ");
+		let h = `<h4>Motherstock: when to cut <small>${facts}</small></h4>`;
+		if (!rows.length) return h + `<div class="sfo-empty">No cutting in these weeks.</div>`;
+		const blank = (v) => (v ? num(v) : "");
+		const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+		h += table(`<th>Week</th><th class="r">Mother plants</th><th class="r">Cut</th><th class="r">To the field</th>`
+			+ `<th class="r">Back to multiplication</th><th class="r">Field needs</th><th class="r">Short</th><th>What happens</th>`,
+			rows.map((r) => `<td>${esc(r.week)}</td><td class="r">${blank(r.mothers)}</td><td class="r"><b>${blank(r.cut)}</b></td>`
+				+ `<td class="r">${blank(r.to_field)}</td><td class="r">${blank(r.to_multiplication)}</td>`
+				+ `<td class="r">${blank(r.needed)}</td><td class="r"${r.short ? ' style="color:#c0392b"' : ""}>${blank(r.short)}</td>`
+				+ `<td>${esc([r.event, r.removed ? `${num(r.removed)} mothers removed` : ""].filter(Boolean).join("; "))}</td>`),
+			{ limit: yr ? 0 : 20,
+			  foot: `<td>Total</td><td></td><td class="r">${num(sum("cut"))}</td><td class="r">${num(sum("to_field"))}</td>`
+				+ `<td class="r">${num(sum("to_multiplication"))}</td><td class="r">${num(sum("needed"))}</td>`
+				+ `<td class="r">${blank(sum("short"))}</td><td></td>` });
+		return h;
+	}
+
 	// The payload as the filter leaves it: deliveries and plantings of that week / supplier.
 	function filtered(d) {
 		const f = filt(d);
@@ -433,7 +459,7 @@
 			return;
 		}
 		const v = filtered(d);
-		el.innerHTML = `<div class="sfo">${changeBanner(d._last)}${milestones(d)}${meets(d)}${filters(d)}${seasonTable(d)}`
+		el.innerHTML = `<div class="sfo">${changeBanner(d._last)}${milestones(d)}${meets(d)}${filters(d)}${cutting(d)}${seasonTable(d)}`
 			+ `${buying(v)}${deliveries(v)}${planting(v)}${harvest(d)}${raised(d)}${example(d)}</div>`;
 		el.querySelectorAll("[data-filter]").forEach((s) => s.addEventListener("change", () => {
 			filt(d)[s.dataset.filter] = s.value;

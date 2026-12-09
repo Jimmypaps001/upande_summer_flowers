@@ -335,7 +335,41 @@ def plan_overview(plan):
 
 	# The share of what is planted that stands once it has established.
 	out["establishment"] = establishment(v)
+	out["motherstock"] = _cutting_plan(doc) if pooled else None
 	return out
+
+
+def _cutting_plan(doc):
+	"""For a crop cut from its own mothers: week by week, what to cut and where it goes.
+
+	Worked out fresh from the motherstock line, on the TC quantity its
+	Motherstock Plan has agreed, and not saved."""
+	ms = "Summer Flower Motherstock Plan"
+	try:
+		name = frappe.db.get_value(ms, {"production_plan": doc.name}, "name")
+		m = frappe.get_doc(ms, name) if name else frappe.new_doc(ms)
+		m.production_plan = doc.name
+		m.rebuild()
+	except Exception:
+		frappe.clear_last_message()
+		frappe.log_error(frappe.get_traceback(), "Plan overview cutting plan %s" % doc.name)
+		return None
+	rows = []
+	for r in m.get("schedule") or []:
+		field, mult = cint(r.to_field), cint(r.to_multiplication)
+		if not (field or mult or cint(r.demand) or cint(r.mothers_removed) or r.event):
+			continue
+		rows.append({"week": _week_label(r.week_start), "mothers": cint(r.mothers_standing),
+		             "to_field": field, "to_multiplication": mult, "cut": field + mult,
+		             "needed": cint(r.demand), "short": cint(r.shortfall),
+		             "removed": cint(r.mothers_removed), "event": r.event or ""})
+	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
+	        "multiplications": cint(m.multiplications),
+	        "tc_arrives": _week_label(m.tc_arrival_date) if m.tc_arrival_date else None,
+	        "first_cut": _week_label(m.first_cut_date) if m.first_cut_date else None,
+	        "cleared": _week_label(m.line_end_date) if m.line_end_date else None,
+	        "peak_mothers": cint(m.peak_pool), "short": cint(m.shortfall),
+	        "weeks": rows}
 
 
 def _monday(week):
