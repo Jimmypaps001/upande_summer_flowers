@@ -157,9 +157,24 @@ def carry_to_procurement(plan_name):
 	rows = frappe.get_all("Summer Flower Plan Raiser", filters={"parent": plan_name},
 	                      fields=["alloc_type", "party", "share_pct", "rate_per_plant", "raises"],
 	                      order_by="idx")
-	if not rows:
-		return None
 	proc = frappe.get_doc("Summer Flower Procurement Plan", q)
+	# The sellers too. Approval rebuilds this procurement plan, and the houses
+	# written on it when the supply was agreed went with the old one, so it
+	# was refused on submit for naming nobody to buy from.
+	if not any(r.supplier for r in (proc.get("purchase_allocation") or [])):
+		sellers = {}
+		for r in frappe.get_all("Summer Flower Plan Supply", filters={"parent": plan_name},
+		                        fields=["supplier", "share_pct", "lead_weeks"], order_by="idx"):
+			if r.supplier and r.supplier not in sellers:
+				sellers[r.supplier] = r
+		for s in sellers.values():
+			proc.append("purchase_allocation", {"entry_stage": proc.entry_stage, "supplier": s.supplier,
+			                                    "share_pct": flt(s.share_pct), "lead_weeks": cint(s.lead_weeks)})
+		proc.flags.choosing_sellers = True
+	if not rows:
+		proc.flags.ignore_permissions = True
+		proc.save()
+		return proc.name
 	# Every way the material comes in has to be raised by somebody -- a crop
 	# bought partly as TC and partly as roots is two lots to raise. The
 	# propagators chosen on the plan raise each of them at the same shares.
