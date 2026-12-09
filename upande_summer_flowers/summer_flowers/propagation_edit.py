@@ -73,6 +73,7 @@ def _by_delivery(doc, chosen):
 	)
 
 	ov = po.plan_overview(doc.name, with_cutting=False)
+	units = set(frappe.get_all("Warehouse", filters={"custom_sf_is_propagation_unit": 1}, pluck="name"))
 	est = flt(establishment(frappe.get_cached_doc("Crop Protocol Version", doc.protocol))) or 1.0
 	shares = [(c["party"], flt(c["share_pct"]) / 100.0) for c in chosen if flt(c["share_pct"])]
 	rows, out = [], {}
@@ -81,7 +82,8 @@ def _by_delivery(doc, chosen):
 		rows.append({"row": d.get("row"), "no": d.get("no"), "arrives": d.get("arrives"),
 		             "supplier": ", ".join(x["supplier"] for x in d.get("suppliers") or []),
 		             "units": cint(d.get("units")), "plants": cint(d.get("plants")),
-		             "propagated_by": who})
+		             "propagated_by": who,
+		             "kind": ("unit" if who in units else "outside") if who else ""})
 		for party, part in ([(who, 1.0)] if who else shares):
 			for L in d.get("lifts") or []:
 				if not L.get("week"):

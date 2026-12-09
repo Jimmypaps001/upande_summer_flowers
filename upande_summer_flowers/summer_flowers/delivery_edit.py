@@ -309,8 +309,10 @@ def set_propagator(plan, row, propagator=None):
 	frappe.has_permission("Summer Flower Production Plan", "write", doc, throw=True)
 	c = _row(doc, row)
 	who = (propagator or "").strip()
-	if who and who not in po.propagators(doc):
-		frappe.throw(_("{0} is not one of our propagation units or a propagator on this plan.").format(who))
+	if who and not (
+			cint(frappe.db.get_value("Warehouse", who, "custom_sf_is_propagation_unit"))
+			or cint(frappe.db.get_value("Supplier", who, "custom_sf_is_propagator"))):
+		frappe.throw(_("{0} is not one of our propagation units or an outside propagator.").format(who))
 	frappe.db.set_value(c.doctype, c.name, "propagated_by", who or None, update_modified=False)
 	doc.reload()
 	plans = sync_unit_plans(doc)
