@@ -107,7 +107,8 @@
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Series",
-   "options": "SFPROP-.YYYY.-.#####"
+   "options": "SFPROP-.YYYY.-.#####",
+   "hidden": 0
   },
   {
    "fieldname": "production_plan",
@@ -116,7 +117,8 @@
    "in_standard_filter": 1,
    "label": "Production Plan",
    "options": "Summer Flower Production Plan",
-   "reqd": 1
+   "reqd": 1,
+   "hidden": 0
   },
   {
    "fetch_from": "production_plan.market_demand",
@@ -124,7 +126,8 @@
    "fieldtype": "Link",
    "label": "Market Demand",
    "options": "Summer Flower Market Demand",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fetch_from": "production_plan.variety",
@@ -132,7 +135,8 @@
    "fieldtype": "Link",
    "label": "Variety",
    "options": "Item",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0
   },
   {
    "fetch_from": "production_plan.farm",
@@ -141,38 +145,44 @@
    "in_standard_filter": 1,
    "label": "Farm",
    "options": "Farm",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0
   },
   {
    "description": "The unit that raises this material. Blank means the plan is not yet allocated to a unit.",
    "fieldname": "propagation_unit",
    "fieldtype": "Link",
    "label": "Propagation Unit",
-   "options": "Warehouse"
+   "options": "Warehouse",
+   "hidden": 0
   },
   {
    "description": "From the production plan. A season runs 1 July to 30 June, and there is one propagation plan per variety per season.",
    "fieldname": "season_start_year",
    "fieldtype": "Int",
    "label": "Season (Starting Year)",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "season",
    "fieldtype": "Data",
    "label": "Season",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0
   },
   {
    "description": "Rebuilding an existing plan used to be silent -- and before that it did not rebuild at all. This is what moved.",
    "fieldname": "last_change_summary",
    "fieldtype": "Small Text",
    "label": "What Changed on the Last Rebuild",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb1",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 0
   },
   {
    "description": "Comes from the production plan. To plan against a different version, change it there and regenerate -- a propagation plan cannot assume a protocol its production plan was not built on.",
@@ -181,7 +191,8 @@
    "fieldtype": "Link",
    "label": "Crop Protocol Version",
    "options": "Crop Protocol Version",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fetch_from": "production_plan.company",
@@ -189,7 +200,8 @@
    "fieldtype": "Link",
    "label": "Company",
    "options": "Company",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fetch_from": "production_plan.currency",
@@ -197,7 +209,8 @@
    "fieldtype": "Link",
    "label": "Currency",
    "options": "Currency",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "default": "Draft",
@@ -206,25 +219,29 @@
    "in_standard_filter": 1,
    "label": "Status",
    "options": "Draft\nPending Approval\nApproved\nRejected",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0
   },
   {
    "collapsible": 1,
    "fieldname": "sec_req",
    "fieldtype": "Section Break",
-   "label": "Working: what it takes"
+   "label": "Working: what it takes",
+   "hidden": 1
   },
   {
    "fieldname": "total_plants_to_stick",
    "fieldtype": "Int",
    "label": "Plants to Stick",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "total_cuttings_required",
    "fieldtype": "Int",
    "label": "Cuttings Required",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Scaled up for rooting, field establishment and reject losses on the protocol.",
@@ -232,11 +249,13 @@
    "fieldtype": "Float",
    "label": "Cuttings per Plant",
    "precision": "3",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb2",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "bold": 1,
@@ -244,289 +263,336 @@
    "fieldname": "peak_weekly_cuttings",
    "fieldtype": "Int",
    "label": "Peak Weekly Cuttings",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "peak_week",
    "fieldtype": "Data",
    "label": "Peak Week",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "weeks_sticking",
    "fieldtype": "Int",
    "label": "Weeks with Sticking",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "collapsible": 1,
    "depends_on": "eval:doc.raised_from!=\"Bought In\"",
    "fieldname": "sec_cover",
    "fieldtype": "Section Break",
-   "label": "Working: where the cuttings come from"
+   "label": "Working: where the cuttings come from",
+   "hidden": 1
   },
   {
    "fieldname": "cuttings_from_existing",
    "fieldtype": "Int",
    "label": "From Existing Motherstock",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cuttings_from_new",
    "fieldtype": "Int",
    "label": "From New Motherstock",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Plants covered by tissue culture and roots bought for this season.",
    "fieldname": "cuttings_from_bought",
    "fieldtype": "Int",
    "label": "From Bought Material",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cuttings_uncovered",
    "fieldtype": "Int",
    "label": "Uncovered",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Uncovered cuttings converted back to plants. This is what the build-up and any other shortfall cost in the field, not just on the bench.",
    "fieldname": "plants_short",
    "fieldtype": "Int",
    "label": "Plants That Cannot Be Stuck",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Those plants over their whole life in the ground, at the protocol's stems per plant. The production plan still counts them; this says what is behind them.",
    "fieldname": "stems_at_risk",
    "fieldtype": "Int",
    "label": "Stems At Risk",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb3",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "existing_cover_pct",
    "fieldtype": "Percent",
    "label": "Existing Cover",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "mother_plants_required",
    "fieldtype": "Int",
    "label": "New Mother Plants",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Batches that exist as drafts but are not treated as standing motherstock. A draft is a working document, not a pool the farm can cut from.",
    "fieldname": "motherstock_ignored_note",
    "fieldtype": "Small Text",
    "label": "Motherstock Not Counted",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "The line is renewed from tissue culture on motherstock one's clock. A pool reached through several multiplication cycles is full part-way into that life, not at the start of a fresh one.",
    "fieldname": "new_pool_expiry",
    "fieldtype": "Date",
    "label": "New Pool Expires",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Weeks between the new pool's first cut and the line expiring.",
    "fieldname": "new_pool_cutting_weeks",
    "fieldtype": "Int",
    "label": "Cutting Weeks In The New Pool",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "peak_bench_sqm",
    "fieldtype": "Float",
-   "label": "Bench m\u00b2 at Peak",
+   "label": "Bench m² at Peak",
    "precision": "1",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "A new pool climbs to its full cutting rate over these weeks. It does not start at 100%.",
    "fieldname": "ramp_weeks",
    "fieldtype": "Int",
    "label": "Build-up Weeks to Full Capacity",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "full_capacity_date",
    "fieldtype": "Date",
    "label": "New Pool at Full Capacity",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Cuttings the new pool cannot take while it is still climbing. This is the cost of the build-up, not a sizing error.",
    "fieldname": "cuttings_lost_to_ramp",
    "fieldtype": "Int",
    "label": "Cuttings Short During Build-up",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "ramp_short_weeks",
    "fieldtype": "Int",
    "label": "Weeks Short During Build-up",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Plants needed for even the first build-up week to be fully covered. Larger than the peak sizing, and idle once the build-up is done -- a decision, not a default.",
    "fieldname": "mother_plants_to_cover_ramp",
    "fieldtype": "Int",
    "label": "Mother Plants to Cover the Build-up",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "sec_tc",
    "fieldtype": "Section Break",
-   "label": "When the tissue culture arrives"
+   "label": "When the tissue culture arrives",
+   "hidden": 1
   },
   {
    "fieldname": "tc_plants_required",
    "fieldtype": "Int",
    "label": "TC Plantlets to Buy",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "tc_order_date",
    "fieldtype": "Date",
    "label": "Order TC By",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "tc_on_farm_date",
    "fieldtype": "Date",
    "label": "TC on Farm",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb4",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "first_sticking_date",
    "fieldtype": "Date",
    "label": "First Sticking",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "tc_cost",
    "fieldtype": "Currency",
    "label": "TC Cost",
    "options": "currency",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "total_cost",
    "fieldtype": "Currency",
    "label": "Total Cost",
    "options": "currency",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "depends_on": "eval:doc.raised_from==\"Bought In\"",
    "fieldname": "sec_intake",
    "fieldtype": "Section Break",
-   "label": "What the unit receives"
+   "label": "Incoming deliveries",
+   "hidden": 0
   },
   {
    "depends_on": "eval:doc.raised_from==\"Bought In\"",
    "description": "Every consignment the unit takes in, what it hands over and the week the field wants it. This is the working list: receive, grow on, deliver.",
    "fieldname": "intake",
    "fieldtype": "Table",
-   "label": "Consignments",
+   "label": "",
    "options": "Summer Flower Propagation Intake",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0
   },
   {
    "fieldname": "sec_weeks",
    "fieldtype": "Section Break",
-   "label": "Plants supplied, week by week"
+   "label": "Planting plan",
+   "hidden": 0
   },
   {
    "fieldname": "weeks",
    "fieldtype": "Table",
-   "label": "Weeks",
-   "options": "Summer Flower Propagation Week"
+   "label": "",
+   "options": "Summer Flower Propagation Week",
+   "hidden": 0
   },
   {
    "collapsible": 1,
    "description": "The sticking weeks, with the TC order, delivery, first cut and full capacity dates marked on the days they fall.",
    "fieldname": "calendar_section",
    "fieldtype": "Section Break",
-   "label": "Sticking Calendar"
+   "label": "Sticking Calendar",
+   "hidden": 1
   },
   {
    "fieldname": "calendar_html",
    "fieldtype": "HTML",
-   "label": "Calendar"
+   "label": "Calendar",
+   "hidden": 1
   },
   {
    "collapsible": 1,
    "fieldname": "sec_sources",
    "fieldtype": "Section Break",
-   "label": "Sources"
+   "label": "Sources",
+   "hidden": 1
   },
   {
    "fieldname": "sources",
    "fieldtype": "Table",
    "label": "Sources",
-   "options": "Summer Flower Propagation Source"
+   "options": "Summer Flower Propagation Source",
+   "hidden": 1
   },
   {
    "collapsible": 1,
    "fieldname": "sec_out",
    "fieldtype": "Section Break",
-   "label": "Created"
+   "label": "Created",
+   "hidden": 1
   },
   {
    "fieldname": "motherstock_batches_created",
    "fieldtype": "Int",
    "label": "Motherstock Batches",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb5",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "seedling_requests_created",
    "fieldtype": "Int",
    "label": "Seedling Requests",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "sec_appr",
    "fieldtype": "Section Break",
-   "label": "Approval"
+   "label": "Approval",
+   "hidden": 1
   },
   {
    "fieldname": "approved_by",
    "fieldtype": "Link",
    "label": "Approved By",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "approved_on",
    "fieldtype": "Datetime",
    "label": "Approved On",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb6",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "depends_on": "eval:doc.status=='Rejected'",
    "fieldname": "rejection_reason",
    "fieldtype": "Small Text",
-   "label": "Rejection Reason"
+   "label": "Rejection Reason",
+   "hidden": 1
   },
   {
    "depends_on": "eval:doc.raised_from!=\"Bought In\"",
@@ -534,7 +600,8 @@
    "fieldname": "schedule_warning",
    "fieldtype": "Small Text",
    "label": "Schedule Warning",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Motherstock means the unit cuts its own. Bought In means it is handed tissue culture and roots and grows them on, and the motherstock working below does not apply.",
@@ -542,125 +609,146 @@
    "fieldtype": "Select",
    "label": "Raised From",
    "options": "\nMotherstock\nBought In",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "protocol_note",
    "fieldtype": "Small Text",
    "label": "Protocol Note",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "sec_actuals",
    "fieldtype": "Section Break",
-   "label": "Against What Actually Happened"
+   "label": "Against What Actually Happened",
+   "hidden": 1
   },
   {
    "fieldname": "actuals_recorded",
    "fieldtype": "Int",
    "label": "Records Counted",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Weeks that have been and gone. Only these are judged.",
    "fieldname": "weeks_closed",
    "fieldtype": "Int",
    "label": "Weeks Closed",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "tc_received",
    "fieldtype": "Int",
    "label": "TC Received",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "roots_withdrawn",
    "fieldtype": "Int",
    "label": "Roots Withdrawn",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "plants_to_farm",
    "fieldtype": "Int",
    "label": "Plants To The Farm",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "plants_lost",
    "fieldtype": "Int",
    "label": "Plants Lost",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb_act",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "delivered_short",
    "fieldtype": "Int",
    "label": "Short On Closed Weeks",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "delivered_ahead",
    "fieldtype": "Int",
    "label": "Over On Closed Weeks",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "What the closed weeks are short, net of what they ran over. This is the gap the forward weeks are asked to cover.",
    "fieldname": "carried_short",
    "fieldtype": "Int",
    "label": "Carried Short",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "description": "Plants handed to the farm against the material raised for them. What the unit achieved, not what the protocol hopes for.",
    "fieldname": "actual_survival_pct",
    "fieldtype": "Percent",
    "label": "Survival Achieved",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "baseline_taken_on",
    "fieldtype": "Datetime",
    "label": "Baseline Frozen On",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "actuals_note",
    "fieldtype": "Small Text",
    "label": "Where These Figures Came From",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "sec_replan",
    "fieldtype": "Section Break",
-   "label": "The Re-plan"
+   "label": "The Re-plan",
+   "hidden": 1
   },
   {
    "fieldname": "replan_cover",
    "fieldtype": "Int",
    "label": "Can Be Covered",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "replan_still_short",
    "fieldtype": "Int",
    "label": "Still Short",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "cb_replan",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "replan_note",
    "fieldtype": "Small Text",
    "label": "Proposal",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "baseline_json",
@@ -675,24 +763,28 @@
    "fieldname": "reported_to",
    "fieldtype": "Date",
    "label": "Reported Up To",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "survival_basis",
    "fieldtype": "Small Text",
    "label": "What That Survival Is Measured On",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "collapsible": 0,
    "fieldname": "sec_overview",
    "fieldtype": "Section Break",
-   "label": "The season around this plan"
+   "label": "The season around this plan",
+   "hidden": 1
   },
   {
    "fieldname": "sfpp_overview_html",
    "fieldtype": "HTML",
-   "label": "Overview"
+   "label": "Overview",
+   "hidden": 1
   }
  ],
  "grid_page_length": 50,
@@ -775,7 +867,7 @@
    "table_fieldname": null
   }
  ],
- "modified": "2026-08-07 09:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Plan",

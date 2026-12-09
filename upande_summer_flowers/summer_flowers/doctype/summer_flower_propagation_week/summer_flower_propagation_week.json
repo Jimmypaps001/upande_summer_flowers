@@ -49,16 +49,16 @@
    "columns": 2,
    "fieldname": "week_start_date",
    "fieldtype": "Date",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Stuck In Week"
   },
   {
-   "columns": 1,
+   "columns": 3,
    "description": "Plants this week's sticking supplies, for the planting week beside it. This is what the propagation unit hands the field.",
    "fieldname": "plants_to_stick",
    "fieldtype": "Int",
    "in_list_view": 1,
-   "label": "Plants Supplied"
+   "label": "Plants"
   },
   {
    "columns": 1,
@@ -87,7 +87,7 @@
    "description": "Plants covered by tissue culture and roots bought in for this season. A crop with no motherstock is covered entirely from here.",
    "fieldname": "from_bought",
    "fieldtype": "Int",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "From Bought Material",
    "read_only": 1
   },
@@ -110,7 +110,7 @@
    "columns": 1,
    "fieldname": "shortfall",
    "fieldtype": "Int",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Short By"
   },
   {
@@ -119,13 +119,15 @@
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Deliver To Farm",
-   "read_only": 1
+   "read_only": 1,
+   "columns": 3
   },
   {
    "fieldname": "plant_week",
    "fieldtype": "Data",
-   "in_list_view": 0,
-   "label": "Planting Weeks"
+   "in_list_view": 1,
+   "label": "Planting Week",
+   "columns": 3
   },
   {
    "fieldname": "notes",
@@ -136,14 +138,15 @@
   {
    "fieldname": "sec_actual",
    "fieldtype": "Section Break",
-   "label": "What The Farm Got"
+   "label": "What The Farm Got",
+   "in_list_view": 0
   },
   {
    "fieldname": "baseline_plants",
    "fieldtype": "Int",
    "label": "Promised",
    "read_only": 1,
-   "in_list_view": 1,
+   "in_list_view": 0,
    "columns": 1,
    "description": "What the plan said when it was approved. A week is judged against this, not against what the plan has since become."
   },
@@ -152,7 +155,7 @@
    "fieldtype": "Int",
    "label": "Actually Delivered",
    "read_only": 1,
-   "in_list_view": 1,
+   "in_list_view": 0,
    "columns": 1
   },
   {
@@ -160,21 +163,22 @@
    "fieldtype": "Int",
    "label": "Variance",
    "read_only": 1,
-   "in_list_view": 1,
+   "in_list_view": 0,
    "columns": 1
   },
   {
    "fieldname": "actual_on",
    "fieldtype": "Date",
    "label": "Delivered On",
-   "read_only": 1
+   "read_only": 1,
+   "in_list_view": 0
   },
   {
    "fieldname": "state",
    "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
-   "in_list_view": 1,
+   "in_list_view": 0,
    "columns": 1,
    "options": "\nTo Come\nDelivered\nPart\nMissed\nNot Reported"
   },
@@ -182,21 +186,23 @@
    "fieldname": "recorded_from",
    "fieldtype": "Data",
    "label": "Recorded From",
-   "read_only": 1
+   "read_only": 1,
+   "in_list_view": 0
   },
   {
    "fieldname": "uplift_plants",
    "fieldtype": "Int",
    "label": "Re-plan Uplift",
    "read_only": 1,
-   "description": "Plants added to this week by an accepted re-plan, to cover a shortfall carried from a week that has closed."
+   "description": "Plants added to this week by an accepted re-plan, to cover a shortfall carried from a week that has closed.",
+   "in_list_view": 0
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-08-07 09:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Week",
