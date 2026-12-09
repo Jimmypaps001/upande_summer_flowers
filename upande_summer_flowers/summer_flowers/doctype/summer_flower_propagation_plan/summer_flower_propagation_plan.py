@@ -30,13 +30,97 @@ def _iso(d):
 class SummerFlowerPropagationPlan(Document):
 	def validate(self):
 		self.pull_header()
+		self.check_unit()
 		self.check_one_per_season()
-		self.build_requirement()
-		self.apply_existing_motherstock()
-		self.apply_motherstock_plan()
-		self.apply_uplifts()
-		self.roll_up()
+		self.build_from_supply()
 		self.apply_actuals()
+
+	def check_unit(self):
+		"""A propagation plan is what one of our own units is asked to raise."""
+		if not self.propagation_unit:
+			frappe.throw(_("A propagation plan is only made for one of our own propagation "
+			               "units. Choose the unit under Who propagates on the production plan."),
+			             title=_("No propagation unit"))
+		if frappe.db.has_column("Warehouse", "custom_sf_is_propagation_unit") and not cint(
+				frappe.db.get_value("Warehouse", self.propagation_unit, "custom_sf_is_propagation_unit")):
+			frappe.throw(_("{0} is not one of our own propagation units.").format(
+				self.propagation_unit), title=_("Not our unit"))
+
+	def unit_share(self):
+		"""The part of the plan this unit raises, from Who propagates on the plan."""
+		raisers = [r for r in (self._plan.get("plan_raisers") or []) if r.party]
+		if not raisers:
+			return 1.0
+		mine = [r for r in raisers if r.party == self.propagation_unit
+		        and not (r.alloc_type or "").startswith("Outside")]
+		return sum(flt(r.share_pct) for r in mine) / 100.0
+
+	def build_from_supply(self):
+		"""What arrives at the unit, and what it hands to the farm, week by week.
+
+		Read off the production plan's own deliveries and lifts -- the same rows
+		its TC arriving table shows -- and the roots it takes out of the
+		coldstore, each scaled to this unit's share."""
+		from upande_summer_flowers.summer_flowers import plan_overview as po
+		from upande_summer_flowers.summer_flowers import root_line as rl
+
+		share = self.unit_share()
+		v = self._version
+		ov = po.plan_overview(self.production_plan, with_cutting=False)
+		try:
+			ap = rl.arrival_plan(self._plan) or {}
+		except Exception:
+			frappe.clear_last_message()
+			ap = {}
+		pooled = bool(ov.get("pooled"))
+		forms = {"TC": "Tissue Culture", "Roots": "Roots", "Seeds": "Seeds"}
+		form = forms.get(ov.get("buy_stage") or "TC", ov.get("buy_stage") or "Tissue Culture")
+		monday = lambda wk: po._monday(wk) if wk else None
+		scale = lambda q: int(round(cint(q) * share))
+
+		intake, planting = [], {}
+
+		def plant(wk, qty):
+			if wk and qty > 0:
+				planting[wk] = planting.get(wk, 0) + qty
+
+		for d in ov.get("deliveries") or []:
+			first = (d.get("lifts") or [{}])[0].get("week") or d.get("first_planting")
+			for part in d.get("suppliers") or []:
+				if not scale(part.get("units")):
+					continue
+				intake.append({"week_start_date": monday(d.get("arrives")), "week_iso": d.get("arrives") or "",
+				               "form": form, "source": part.get("supplier"),
+				               "units": scale(part.get("units")), "plants": scale(part.get("plants")),
+				               "ready_on": monday(first), "ready_week": first or "",
+				               "deliver_on": monday(first), "plant_week": first or ""})
+			if not pooled:
+				for L in d.get("lifts") or []:
+					plant(L.get("week"), int(round(cint(L.get("plants")) * share)))
+		for r in ap.get("root_withdrawals") or []:
+			if scale(r.get("roots")):
+				intake.append({"week_start_date": monday(r.get("week_iso")), "week_iso": r.get("week_iso"),
+				               "form": "Roots", "source": _("Coldstore"),
+				               "units": scale(r.get("roots")), "plants": scale(r.get("roots"))})
+		# Roots plant alongside the TC only where the plan can size them, so
+		# what the unit hands over never runs ahead of what it was given.
+		roots_in = bool(ap.get("root_withdrawals"))
+		for r in ap.get("propagation_request") or []:
+			if pooled:
+				plant(r.get("week_iso"), scale(r.get("plants")))
+			elif roots_in:
+				plant(r.get("week_iso"), scale(r.get("from_roots")))
+
+		self.set("intake", sorted(intake, key=lambda x: (x["week_iso"] or "", x["form"])))
+		self.set("weeks", [])
+		for wk in sorted(planting):
+			at = monday(wk)
+			y, w, _d = at.isocalendar()
+			self.append("weeks", {"year": y, "week_no": w, "week_start_date": at,
+			                      "plants_to_stick": planting[wk],
+			                      "cuttings_required": v.cuttings_for_plants(planting[wk]),
+			                      "from_bought": 0 if pooled else planting[wk],
+			                      "deliver_on": at, "plant_week": wk})
 
 	# --------------------------------------------------------------- header
 	def snapshot(self):
@@ -580,6 +664,20 @@ def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
 
 	plan = frappe.get_cached_doc("Summer Flower Production Plan", production_plan)
+	if not propagation_unit:
+		# Only our own units get a plan. Without a unit named, rebuild the plan
+		# of each own unit chosen under Who propagates; none chosen, none made.
+		units = []
+		for r in plan.get("plan_raisers") or []:
+			if r.party and not (r.alloc_type or "").startswith("Outside") and r.party not in units:
+				units.append(r.party)
+		if not units:
+			out = {"name": None, "created": False, "changes": [],
+			       "skipped": _("None of our own propagation units raises this plan.")}
+			return out if as_dict else None
+		results = [build_from_plan(production_plan, as_dict=True, propagation_unit=u) for u in units]
+		first = dict(results[0], names=[r["name"] for r in results])
+		return first if as_dict else first["name"]
 	existing = frappe.db.get_value(
 		"Summer Flower Propagation Plan",
 		{"variety": plan.variety, "season_start_year": season_year(plan.season_start_year),

@@ -122,7 +122,7 @@ def _picks(doc):
 
 
 @frappe.whitelist()
-def plan_overview(plan):
+def plan_overview(plan, with_cutting=True):
 	doc = frappe.get_doc("Summer Flower Production Plan", plan)
 	frappe.has_permission("Summer Flower Production Plan", "read", doc, throw=True)
 	out = {"plan": doc.name, "variety": doc.variety, "farm": doc.farm,
@@ -335,7 +335,7 @@ def plan_overview(plan):
 
 	# The share of what is planted that stands once it has established.
 	out["establishment"] = establishment(v)
-	out["motherstock"] = _cutting_plan(doc) if pooled else None
+	out["motherstock"] = _cutting_plan(doc) if pooled and cint(with_cutting) else None
 	return out
 
 

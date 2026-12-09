@@ -241,6 +241,8 @@ class SummerFlowerProductionPlan(Document):
 				  "step to see why."),
 				indicator="orange", title=_("Propagation not rebuilt"))
 			return
+		if not out.get("name"):
+			return
 		frappe.msgprint(
 			_("Propagation plan {0} {1}.").format(
 				frappe.utils.get_link_to_form("Summer Flower Propagation Plan",
