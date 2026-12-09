@@ -2050,6 +2050,21 @@ def _settle_from_agreement(doc, out):
 	                        for s in (out.get("suppliers") or [])]}
 
 
+def seller_stage(proc, supply_stage=None):
+	"""The material the agreed houses sell. A plan bought two ways is labelled
+	"TC 65% + Roots 35%", but its order lines are "TC" and "Roots", and a
+	seller filed under the combined label matched neither, so the request was
+	raised with no supplier and no order was drafted."""
+	if supply_stage:
+		return supply_stage
+	if " + " not in (proc.entry_stage or ""):
+		return proc.entry_stage
+	if proc.get("protocol"):
+		v = frappe.get_cached_doc("Crop Protocol Version", proc.protocol)
+		return supply_defaults(v).get("entry_stage") or proc.entry_stage
+	return proc.entry_stage
+
+
 def _write_sellers(plan_doc, out):
 	"""Put the agreed houses on the draft procurement plan as its sellers."""
 	name = frappe.db.get_value(
@@ -2058,7 +2073,7 @@ def _write_sellers(plan_doc, out):
 	if not name:
 		return None
 	proc = frappe.get_doc("Summer Flower Procurement Plan", name)
-	stage = proc.entry_stage or out.get("entry_stage")
+	stage = seller_stage(proc, out.get("entry_stage"))
 	proc.set("purchase_allocation", [])
 	for s in out.get("suppliers") or []:
 		proc.append("purchase_allocation", {

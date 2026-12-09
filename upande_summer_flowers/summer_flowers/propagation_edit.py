@@ -167,8 +167,11 @@ def carry_to_procurement(plan_name):
 		                        fields=["supplier", "share_pct", "lead_weeks"], order_by="idx"):
 			if r.supplier and r.supplier not in sellers:
 				sellers[r.supplier] = r
+		from upande_summer_flowers.summer_flowers.supply_cycles import seller_stage
+
+		stage = seller_stage(proc)
 		for s in sellers.values():
-			proc.append("purchase_allocation", {"entry_stage": proc.entry_stage, "supplier": s.supplier,
+			proc.append("purchase_allocation", {"entry_stage": stage, "supplier": s.supplier,
 			                                    "share_pct": flt(s.share_pct), "lead_weeks": cint(s.lead_weeks)})
 		proc.flags.choosing_sellers = True
 	if not rows:
