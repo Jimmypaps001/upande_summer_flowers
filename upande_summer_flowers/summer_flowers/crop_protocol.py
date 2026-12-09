@@ -1099,19 +1099,23 @@ def _comparable(doc_or_version, from_protocol):
 		name = source_field(f.fieldname) if from_protocol else f.fieldname
 		val = doc_or_version.get(name)
 		if f.fieldtype == "Table":
+			# Worked-out columns are not inputs: the version fills them, the protocol may not.
+			worked_out = {c.fieldname for c in frappe.get_meta(f.options).fields if c.read_only}
 			out[f.fieldname] = [
 				tuple(round(flt(r.get(k)), 4) if isinstance(r.get(k), (int, float))
-				      else r.get(k)
+				      else (r.get(k) or None)
 				      for k in sorted(r.as_dict())
-				      if k not in ("name", "parent", "parenttype", "parentfield",
-				                   "doctype", "idx", "owner", "creation", "modified",
-				                   "modified_by", "docstatus"))
+				      if k not in worked_out
+				      and k not in ("name", "parent", "parenttype", "parentfield",
+				                    "doctype", "idx", "owner", "creation", "modified",
+				                    "modified_by", "docstatus"))
 				for r in (val or [])
 			]
 		elif isinstance(val, float):
 			out[f.fieldname] = round(val, 4)
 		else:
-			out[f.fieldname] = val
+			# Blank is blank: the protocol holds None where its version holds "".
+			out[f.fieldname] = val if val not in ("", None) else None
 	return out
 
 

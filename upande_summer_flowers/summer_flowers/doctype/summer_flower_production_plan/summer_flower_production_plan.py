@@ -942,11 +942,14 @@ class SummerFlowerProductionPlan(Document):
 		if self.docstatus != 0:
 			frappe.throw(_("Only a draft plan can be regenerated."))
 		was = self.protocol
+		approved = None
 		if cint(approve_protocol_edits):
-			self.adopt_protocol_edits()
+			approved = (self.adopt_protocol_edits() or {}).get("version")
 		if cint(adopt_current_protocol):
-			current = None
-			if self.crop_protocol:
+			# The version just approved is the one in force; on marginpar a fresh
+			# lookup still returned the one before it.
+			current = approved if approved and frappe.db.exists("Crop Protocol Version", approved) else None
+			if not current and self.crop_protocol:
 				current = frappe.db.get_value(
 					"Crop Protocol", self.crop_protocol, "custom_sf_current_version")
 			if not current or not frappe.db.exists("Crop Protocol Version", current):
