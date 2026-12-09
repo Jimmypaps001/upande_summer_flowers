@@ -21,6 +21,7 @@
 		const f = o._filter || (o._filter = { week: "", party: "" });
 		let arr = s.arrivals || [];
 		const weeks = [...new Set(arr.map((a) => a.week))].sort();
+		const parties = [...new Set(arr.map((a) => a.party))];
 		if (f.week) arr = arr.filter((a) => a.week === f.week);
 		if (f.party) arr = arr.filter((a) => a.party === f.party);
 		const limit = f.week || f.party ? 0 : 20;
@@ -56,16 +57,30 @@
 				+ `</div>`;
 		}
 
-		h += `<h4>Deliveries to the farm <small>${(s.arrivals || []).length} — each planting week, every propagator hands over its share</small></h4>`;
+		const dels = s.deliveries || [];
+		if (dels.length) {
+			const pickable = s.docstatus < 2 && (s.propagators || []).length;
+			h += `<h4>Who propagates each delivery <small>${dels.length} TC deliveries</small></h4>`
+				+ `<div class="sfo-scroll"><table><thead><tr><th>#</th><th>Arrives</th><th>Supplier</th>`
+				+ `<th class="r">TC</th><th>Propagated by</th></tr></thead><tbody>`
+				+ dels.map((d) => `<tr><td>${d.no}</td><td>${esc(d.arrives)}</td><td>${esc(d.supplier)}</td>`
+					+ `<td class="r">${num(d.units)}</td><td>${pickable
+						? `<select class="sfo-in" data-prop="${esc(d.row)}"><option value="">By the shares</option>`
+							+ s.propagators.map((n) => `<option${n === d.propagated_by ? " selected" : ""}>${esc(n)}</option>`).join("")
+							+ `</select>`
+						: esc(d.propagated_by || "By the shares")}</td></tr>`).join("")
+				+ `</tbody></table></div>`;
+		}
+		h += `<h4>Deliveries to the farm <small>${(s.arrivals || []).length} — each planting week, what every propagator hands over</small></h4>`;
 		if (!(s.arrivals || []).length) {
 			h += `<div class="sfo-empty">Choose who propagates and their deliveries to the farm follow the plantings.</div>`;
 		} else {
 			h += `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b style="font-size:12px">Show</b>`
 				+ `<select class="sfo-in" data-f="week"><option value="">Every week</option>${weeks.map((w) => `<option${w === f.week ? " selected" : ""}>${esc(w)}</option>`).join("")}</select>`
-				+ (chosen.length > 1 ? `<select class="sfo-in" data-f="party"><option value="">Every propagator</option>${chosen.map((c) => `<option${c.party === f.party ? " selected" : ""}>${esc(c.party)}</option>`).join("")}</select>` : "")
+				+ (parties.length > 1 ? `<select class="sfo-in" data-f="party"><option value="">Every propagator</option>${parties.map((n) => `<option${n === f.party ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "")
 				+ `</div>`;
 			h += `<div class="sfo-scroll"><table><thead><tr><th>Planting week</th><th>Propagator</th><th class="r">Plants to the farm</th>`
-				+ `<th class="r">Standing after planting</th><th>Start by</th></tr></thead><tbody>`
+				+ `<th class="r">Standing after planting</th><th>TC arrives</th></tr></thead><tbody>`
 				+ arr.map((a, i) => `<tr${limit && i >= limit ? ' class="sfp-more" style="display:none"' : ""}>`
 					+ `<td>${esc(a.week)}</td><td>${esc(a.party)}</td><td class="r">${num(a.plants)}</td>`
 					+ `<td class="r">${num(a.standing)}</td><td>${esc(a.start)}</td></tr>`).join("")
@@ -107,6 +122,15 @@
 		if (sv) sv.addEventListener("click", () => save(current(false)));
 		el.querySelectorAll("[data-f]").forEach((x) => x.addEventListener("change", () => {
 			o._filter[x.dataset.f] = x.value; render(el, s, o);
+		}));
+		el.querySelectorAll("select[data-prop]").forEach((sel) => sel.addEventListener("change", () => {
+			el.querySelectorAll(".sfo-in,.sfo-btn").forEach((x) => (x.disabled = true));
+			o.call("upande_summer_flowers.summer_flowers.delivery_edit.set_propagator",
+				{ plan: s.plan, row: sel.dataset.prop, propagator: sel.value })
+				.then(() => o.call(M + "propagation", { plan: s.plan }))
+				.then((n) => { render(el, n, o); if (o.onSaved) o.onSaved(n); },
+					(e) => { render(el, s, o); const m = (e && e.message) || String(e);
+						if (window.frappe && frappe.msgprint) frappe.msgprint(m); else alert(m); });
 		}));
 		const all = el.querySelector("[data-showall]");
 		if (all) all.addEventListener("click", () => {

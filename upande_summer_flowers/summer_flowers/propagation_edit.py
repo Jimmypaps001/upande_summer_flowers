@@ -52,11 +52,52 @@ def _state(doc):
 	arrivals = [{"week": a.week_iso, "party": a.party, "plants": cint(a.plants_handed),
 	             "standing": cint(a.plants_standing), "start": a.start_week}
 	            for a in (doc.get("plan_arrivals") or [])]
+	deliveries, propagators = [], []
+	if doc.get("plan_consignments") and doc.protocol:
+		deliveries, arrivals, propagators = _by_delivery(doc, chosen)
 	return {"plan": doc.name, "docstatus": doc.docstatus,
+	        "deliveries": deliveries, "propagators": propagators,
 	        "plants": sum(cint(b.get("plants_to_plant")) or cint(b.plants)
 	                      for b in (doc.get("plan_blocks") or []) if cint(b.is_new_planting)),
 	        "units": units, "outside": outside, "chosen": chosen, "arrivals": arrivals,
 	        "cost": flt(doc.get("propagation_cost"))}
+
+
+def _by_delivery(doc, chosen):
+	"""Each TC delivery, who propagates it, and what each propagator hands the
+	farm week by week as a result. A delivery given to someone is all theirs;
+	one left open is split by the shares under Who propagates."""
+	from upande_summer_flowers.summer_flowers import plan_overview as po
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import (
+		establishment,
+	)
+
+	ov = po.plan_overview(doc.name, with_cutting=False)
+	est = flt(establishment(frappe.get_cached_doc("Crop Protocol Version", doc.protocol))) or 1.0
+	shares = [(c["party"], flt(c["share_pct"]) / 100.0) for c in chosen if flt(c["share_pct"])]
+	rows, out = [], {}
+	for d in ov.get("deliveries") or []:
+		who = d.get("propagated_by") or ""
+		rows.append({"row": d.get("row"), "no": d.get("no"), "arrives": d.get("arrives"),
+		             "supplier": ", ".join(x["supplier"] for x in d.get("suppliers") or []),
+		             "units": cint(d.get("units")), "plants": cint(d.get("plants")),
+		             "propagated_by": who})
+		for party, part in ([(who, 1.0)] if who else shares):
+			for L in d.get("lifts") or []:
+				if not L.get("week"):
+					continue
+				a = out.setdefault((L["week"], party), {"week": L["week"], "party": party,
+				                                        "plants": 0, "start": d.get("arrives")})
+				a["plants"] += int(round(cint(L.get("plants")) * part))
+				if d.get("arrives") and (not a["start"] or d["arrives"] < a["start"]):
+					a["start"] = d["arrives"]
+	arrivals = []
+	for k in sorted(out):
+		a = out[k]
+		if a["plants"]:
+			a["standing"] = int(round(a["plants"] * est))
+			arrivals.append(a)
+	return rows, arrivals, ov.get("propagators") or []
 
 
 @frappe.whitelist()
