@@ -23,7 +23,9 @@
   "sec_intake",
   "intake",
   "sec_weeks",
-  "weeks"
+  "weeks",
+  "sec_app",
+  "app_html"
  ],
  "fields": [
   {
@@ -155,6 +157,15 @@
    "label": "",
    "options": "Summer Flower Propagation Week",
    "hidden": 0
+  },
+  {
+   "fieldname": "sec_app",
+   "fieldtype": "Tab Break",
+   "label": "Actuals"
+  },
+  {
+   "fieldname": "app_html",
+   "fieldtype": "HTML"
   }
  ],
  "grid_page_length": 50,
@@ -237,7 +248,7 @@
    "table_fieldname": null
   }
  ],
- "modified": "2026-12-09 14:30:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Plan",

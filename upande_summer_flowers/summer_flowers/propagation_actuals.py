@@ -150,7 +150,9 @@ def typed(doc):
 			"against_week": str(a.against_week) if a.against_week else None,
 			"units": cint(a.units), "plants": cint(a.plants),
 			"reference": a.reference, "supplier": a.supplier,
-			"warehouse": a.warehouse, "recorded_from": "Typed In",
+			"warehouse": a.warehouse,
+			# Written by the propagation app: name the app's own record.
+			"recorded_from": (a.reference.split("#")[0] if "#" in (a.reference or "") else "Typed In"),
 			"voucher_type": "Summer Flower Propagation Actual",
 			"voucher_no": a.name, "name": a.name, "reason": a.reason,
 			"item": None,
@@ -389,3 +391,98 @@ def uplifts(doc):
 		slot["plants"] += cint(a.plants)
 		slot["names"].append(a.name)
 	return out
+
+
+# ------------------------------------------------------------ from the app
+def _app_installed():
+	return bool(frappe.db.table_exists("Propagation Batch")
+	            and frappe.db.table_exists("Plant Consignment"))
+
+
+@frappe.whitelist()
+def app_actuals(plan):
+	"""Everything the propagation app recorded for one propagation plan:
+	arrivals, batches put on the bench, deaths and dispatches to the farm."""
+	doc = frappe.get_doc("Summer Flower Propagation Plan", plan)
+	doc.check_permission("read")
+	if not _app_installed():
+		return {"installed": 0}
+
+	cons = frappe.get_all("Plant Consignment",
+	                      filters={"propagation_plan": doc.name, "docstatus": 1},
+	                      fields=["name", "consignment", "arrival_date", "supplier", "form",
+	                              "qty_received", "qty_accepted", "qty_rejected", "status"],
+	                      order_by="arrival_date")
+	# Arrivals checked in with no plan named belong here if this is the plan
+	# for that variety, at that unit, covering that date.
+	from upande_summer_flowers.summer_flowers.propagation_feed import _plan_for
+
+	for c in frappe.get_all("Plant Consignment",
+	                        filters={"variety": doc.variety, "docstatus": 1,
+	                                 "propagation_plan": ["in", ["", None]]},
+	                        fields=["name", "consignment", "arrival_date", "supplier", "form",
+	                                "qty_received", "qty_accepted", "qty_rejected", "status",
+	                                "warehouse"]):
+		if _plan_for(doc.variety, unit=c.warehouse, on=c.arrival_date) == doc.name:
+			cons.append(c)
+	cons.sort(key=lambda c: str(c.arrival_date or ""))
+	cnames = [c.name for c in cons]
+	bf = {"docstatus": 1}
+	batches = frappe.get_all("Propagation Batch", filters=dict(bf, propagation_plan=doc.name),
+	                         fields=["name"], pluck="name")
+	if cnames:
+		batches += frappe.get_all("Propagation Batch",
+		                          filters=dict(bf, plant_consignment=["in", cnames]), pluck="name")
+	batches = sorted(set(batches))
+	brows = frappe.get_all("Propagation Batch", filters={"name": ["in", batches or [""]]},
+	                       fields=["name", "start_date", "current_stage", "plant_consignment",
+	                               "total_cuttings_received", "total_cuttings_actual",
+	                               "total_mortality", "total_survived", "total_dispatched",
+	                               "success_rate"],
+	                       order_by="start_date")
+	deaths = frappe.get_all("Daily Propagation Log",
+	                        filters={"propagation_batch": ["in", batches or [""]],
+	                                 "mortality_today": [">", 0], "docstatus": ["<", 2]},
+	                        fields=["log_date", "mortality_today"]) if batches else []
+	sends = frappe.get_all("Seedling Dispatch",
+	                       filters={"propagation_batch": ["in", batches or [""]], "docstatus": 1},
+	                       fields=["name", "dispatch_date", "qty_dispatched", "farm",
+	                               "target_greenhouse", "propagation_batch"],
+	                       order_by="dispatch_date") if batches else []
+
+	weeks = {}
+
+	def add(d, key, n):
+		if not d or not n:
+			return
+		w = weeks.setdefault(_iso(d), {"week": _iso(d), "arrived": 0, "put_in": 0,
+		                               "died": 0, "to_farm": 0})
+		w[key] += cint(n)
+
+	for c in cons:
+		add(c.arrival_date, "arrived", c.qty_accepted or c.qty_received)
+	for b in brows:
+		add(b.start_date, "put_in", b.total_cuttings_actual or b.total_cuttings_received)
+	for x in deaths:
+		add(x.log_date, "died", x.mortality_today)
+	for s in sends:
+		add(s.dispatch_date, "to_farm", s.qty_dispatched)
+
+	died = sum(cint(b.total_mortality) for b in brows)
+	return {
+		"installed": 1,
+		"totals": {
+			"arrived": sum(cint(c.qty_accepted or c.qty_received) for c in cons),
+			"rejected": sum(cint(c.qty_rejected) for c in cons),
+			"put_in": sum(cint(b.total_cuttings_actual or b.total_cuttings_received) for b in brows),
+			"died": died,
+			"standing": sum(max(0, cint(b.total_survived) - cint(b.total_dispatched)) for b in brows),
+			"to_farm": sum(cint(b.total_dispatched) for b in brows),
+			"planned_in": sum(cint(r.units) for r in doc.intake),
+			"planned_out": sum(cint(r.plants_to_stick) for r in doc.weeks),
+		},
+		"consignments": cons,
+		"batches": brows,
+		"dispatches": sends,
+		"weeks": [weeks[k] for k in sorted(weeks)],
+	}

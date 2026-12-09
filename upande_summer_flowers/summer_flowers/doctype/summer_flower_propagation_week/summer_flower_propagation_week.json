@@ -53,7 +53,7 @@
    "label": "Stuck In Week"
   },
   {
-   "columns": 3,
+   "columns": 2,
    "description": "Plants this week's sticking supplies, for the planting week beside it. This is what the propagation unit hands the field.",
    "fieldname": "plants_to_stick",
    "fieldtype": "Int",
@@ -120,14 +120,14 @@
    "in_list_view": 1,
    "label": "Deliver To Farm",
    "read_only": 1,
-   "columns": 3
+   "columns": 2
   },
   {
    "fieldname": "plant_week",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Planting Week",
-   "columns": 3
+   "columns": 2
   },
   {
    "fieldname": "notes",
@@ -203,7 +203,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 17:00:00.000000",
+ "modified": "2026-12-09 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Week",
