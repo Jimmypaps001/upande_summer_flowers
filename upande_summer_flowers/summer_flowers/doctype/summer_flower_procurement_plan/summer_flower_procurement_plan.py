@@ -615,6 +615,15 @@ class SummerFlowerProcurementPlan(Document):
 				share_of._line = r
 				groups[seller.supplier].append(share_of)
 
+		# Where the material lands: our own unit, where we raise it, and the
+		# cost centre of the farm it is planted on.
+		units = sorted((r for r in (self.get("propagation_allocation") or [])
+		                if r.get("propagation_unit") and not (r.alloc_type or "").startswith("Outside")),
+		               key=lambda r: -flt(r.share_pct))
+		land_in = (units[0].propagation_unit if units else None) or frappe.db.get_value(
+			"Warehouse", {"company": self.company, "is_group": 0}, "name")
+		cost_center = farm_cost_center(self.farm, self.company)
+
 		made, ordered, overdue, failed = [], [], [], []
 		for supplier, rows in sorted(
 			groups.items(), key=lambda kv: min(wanted_on(r) for r in kv[1])
@@ -637,15 +646,16 @@ class SummerFlowerProcurementPlan(Document):
 				mr.custom_farm = self.farm
 			if mr.meta.get_field("custom_purpose"):
 				mr.custom_purpose = "Production"
+			if cost_center and mr.meta.get_field("custom_cost_center"):
+				mr.custom_cost_center = cost_center
 			for r in rows:
 				row = {
 					"item_code": item,
 					"qty": confirmed_or_asked(r),
 					# The delivery this line is for. One order, many dates: this
 					"schedule_date": max(wanted_on(r), today),
-					"warehouse": frappe.db.get_value("Warehouse",
-					                                 {"company": self.company,
-					                                  "is_group": 0}, "name"),
+					"warehouse": land_in,
+					"cost_center": cost_center,
 					"description": _("{0} as {1} for planting {2}").format(
 						self.variety,
 						r.entry_stage or self.entry_stage or _("plants"),
@@ -2198,3 +2208,18 @@ def build(production_plan, method=None, entry_stage=None, supplier=None,
 		frappe.msgprint(doc.space_note, indicator="orange",
 		                title=_("Not enough ground"))
 	return doc.name
+
+
+def farm_cost_center(farm, company):
+	"""The cost centre a farm's purchases are booked to: the company's default
+	where it has one, otherwise the company's cost centre named after the farm."""
+	default = frappe.db.get_value("Company", company, "cost_center") if company else None
+	if default:
+		return default
+	if not (farm and company):
+		return None
+	for cc in frappe.get_all("Cost Center", filters={"company": company, "is_group": 0, "disabled": 0},
+	                         fields=["name", "cost_center_name"]):
+		if farm.lower() in (cc.cost_center_name or cc.name).lower():
+			return cc.name
+	return None
