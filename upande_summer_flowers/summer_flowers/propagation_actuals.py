@@ -68,9 +68,17 @@ def _span(doc):
 	return add_days(min(dates), -91), add_days(max(dates), 91)
 
 
+def _unit_and_children(unit):
+	lft, rgt = frappe.db.get_value("Warehouse", unit, ["lft", "rgt"]) or (None, None)
+	if not lft:
+		return [unit]
+	return frappe.get_all("Warehouse", filters={"lft": [">=", lft], "rgt": ["<=", rgt]}, pluck="name")
+
+
 def from_stock(doc, version=None):
-	"""Movements the stock ledger already carries, read rather than retyped."""
-	units = unit_warehouses()
+	"""Movements the stock ledger already carries, read rather than retyped.
+	A unit's plan reads only that unit's warehouses."""
+	units = _unit_and_children(doc.propagation_unit) if doc.get("propagation_unit") else unit_warehouses()
 	if not units:
 		return []
 	start, end = _span(doc)
@@ -121,6 +129,7 @@ def typed(doc):
 	if not (doc.variety and season_year(doc.season_start_year)):
 		return []
 	rows = []
+	mine = set(_unit_and_children(doc.propagation_unit)) if doc.get("propagation_unit") else set()
 	for a in frappe.get_all(
 			"Summer Flower Propagation Actual",
 			filters={"variety": doc.variety,
@@ -128,8 +137,13 @@ def typed(doc):
 			         "docstatus": 1},
 			fields=["name", "event", "form", "actual_date", "week_iso",
 			        "against_week", "units", "plants", "reference", "supplier",
-			        "warehouse", "reason"],
+			        "warehouse", "reason", "propagation_plan"],
 			order_by="actual_date asc"):
+		# A unit's plan takes what was recorded against it or at its unit,
+		# not what another unit raising the same crop recorded.
+		if doc.get("propagation_unit") and a.propagation_plan != doc.name \
+				and a.warehouse not in mine:
+			continue
 		rows.append({
 			"event": a.event, "form": a.form, "date": str(a.actual_date),
 			"week_iso": a.week_iso or _iso(a.actual_date),

@@ -17,9 +17,26 @@ FORM_OF = {
 
 class SummerFlowerPropagationActual(Document):
 	def validate(self):
+		self.pull_from_plan()
 		self.set_week()
 		self.set_form()
 		self.check_quantities()
+
+	def pull_from_plan(self):
+		"""Variety, season and unit come from the plan it is recorded against."""
+		if not self.propagation_plan:
+			return
+		p = frappe.db.get_value("Summer Flower Propagation Plan", self.propagation_plan,
+		                        ["variety", "farm", "season_start_year", "season", "propagation_unit"],
+		                        as_dict=True)
+		if not p:
+			return
+		self.variety = p.variety
+		self.farm = p.farm
+		self.season_start_year = p.season_start_year
+		self.season = p.season
+		if not self.warehouse:
+			self.warehouse = p.propagation_unit
 
 	def set_week(self):
 		if not self.actual_date:

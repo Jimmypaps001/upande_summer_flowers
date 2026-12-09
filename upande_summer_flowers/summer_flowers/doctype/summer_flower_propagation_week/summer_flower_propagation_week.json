@@ -155,7 +155,7 @@
    "fieldtype": "Int",
    "label": "Actually Delivered",
    "read_only": 1,
-   "in_list_view": 0,
+   "in_list_view": 1,
    "columns": 1
   },
   {
@@ -171,14 +171,15 @@
    "fieldtype": "Date",
    "label": "Delivered On",
    "read_only": 1,
-   "in_list_view": 0
+   "in_list_view": 1,
+   "columns": 1
   },
   {
    "fieldname": "state",
    "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
-   "in_list_view": 0,
+   "in_list_view": 1,
    "columns": 1,
    "options": "\nTo Come\nDelivered\nPart\nMissed\nNot Reported"
   },
@@ -202,7 +203,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 10:00:00.000000",
+ "modified": "2026-12-09 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Week",
