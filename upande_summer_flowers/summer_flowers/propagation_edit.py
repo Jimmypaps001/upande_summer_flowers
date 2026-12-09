@@ -151,11 +151,12 @@ def draft_propagation_plans(doc):
 		return {"drafted": [], "withdrawn": []}
 	# The builder reads the plan from the cache; the propagators were just saved.
 	frappe.clear_document_cache("Summer Flower Production Plan", doc.name)
-	made, wanted = [], set()
+	from upande_summer_flowers.summer_flowers.delivery_edit import own_units_for
+
+	made, wanted = [], set(own_units_for(doc))
 	for r in doc.get("plan_raisers") or []:
 		if (r.alloc_type or "").startswith("Outside") or not r.party:
 			continue
-		wanted.add(r.party)
 		try:
 			res = build_from_plan(doc.name, as_dict=True, propagation_unit=r.party)
 		except Exception as e:
@@ -165,6 +166,14 @@ def draft_propagation_plans(doc):
 		frappe.db.set_value("Summer Flower Plan Raiser", r.name, "propagation_plan", res["name"],
 		                    update_modified=False)
 		made.append({"unit": r.party, "plan": res["name"], "created": res.get("created")})
+	# Units named only on a delivery get their plan too.
+	for unit in wanted - {r.party for r in doc.get("plan_raisers") or []}:
+		try:
+			res = build_from_plan(doc.name, as_dict=True, propagation_unit=unit)
+			made.append({"unit": unit, "plan": res["name"], "created": res.get("created")})
+		except Exception as e:
+			frappe.log_error(frappe.get_traceback(), "Draft propagation plan %s %s" % (doc.name, unit))
+			made.append({"unit": unit, "error": frappe.utils.strip_html(str(e))[:140]})
 	gone = []
 	for d in frappe.get_all("Summer Flower Propagation Plan",
 	                        filters={"production_plan": doc.name, "status": "Draft"},

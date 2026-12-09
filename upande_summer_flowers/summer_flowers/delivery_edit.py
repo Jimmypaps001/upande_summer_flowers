@@ -259,3 +259,60 @@ def suppliers(plan):
 	except Exception:
 		pass
 	return names
+
+
+def own_units_for(doc):
+	"""Our own units raising any of this plan: chosen under Who propagates, or
+	named on a delivery."""
+	own = set(frappe.get_all("Warehouse", filters={"custom_sf_is_propagation_unit": 1}, pluck="name")
+	          if frappe.db.has_column("Warehouse", "custom_sf_is_propagation_unit") else [])
+	units = []
+	for r in doc.get("plan_raisers") or []:
+		if r.party and not (r.alloc_type or "").startswith("Outside") and r.party not in units:
+			units.append(r.party)
+	for c in doc.get("plan_consignments") or []:
+		if c.get("propagated_by") in own and c.propagated_by not in units:
+			units.append(c.propagated_by)
+	return units
+
+
+def sync_unit_plans(doc):
+	"""A propagation plan for each of our units raising this plan, and none for
+	a unit that no longer raises any of it (an untouched draft is withdrawn)."""
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_propagation_plan.summer_flower_propagation_plan import (
+		build_from_plan,
+	)
+
+	frappe.clear_document_cache("Summer Flower Production Plan", doc.name)
+	units = own_units_for(doc)
+	made = []
+	for u in units:
+		made.append(build_from_plan(doc.name, as_dict=True, propagation_unit=u)["name"])
+	for d in frappe.get_all("Summer Flower Propagation Plan",
+	                        filters={"production_plan": doc.name, "docstatus": 0, "status": "Draft"},
+	                        fields=["name", "propagation_unit"]):
+		if d.propagation_unit not in units:
+			frappe.delete_doc("Summer Flower Propagation Plan", d.name, ignore_permissions=True, force=True)
+	return made
+
+
+@frappe.whitelist()
+def set_propagator(plan, row, propagator=None):
+	"""Who raises one delivery: one of our units or an outside propagator.
+
+	It changes nothing the plan grows, only who is asked to raise it, so it
+	can be set on an approved plan too."""
+	from upande_summer_flowers.summer_flowers.planning_api import _guard
+
+	_guard()
+	doc = frappe.get_doc("Summer Flower Production Plan", plan)
+	frappe.has_permission("Summer Flower Production Plan", "write", doc, throw=True)
+	c = _row(doc, row)
+	who = (propagator or "").strip()
+	if who and who not in po.propagators(doc):
+		frappe.throw(_("{0} is not one of our propagation units or a propagator on this plan.").format(who))
+	frappe.db.set_value(c.doctype, c.name, "propagated_by", who or None, update_modified=False)
+	doc.reload()
+	plans = sync_unit_plans(doc)
+	return {"done": _("Delivery {0} is propagated by {1}.").format(c.idx, who or _("the shares under Who propagates")),
+	        "propagation_plans": plans, "overview": po.plan_overview(doc.name)}

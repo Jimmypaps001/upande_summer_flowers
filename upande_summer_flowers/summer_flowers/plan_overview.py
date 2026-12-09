@@ -231,6 +231,7 @@ def plan_overview(plan, with_cutting=True):
 	if saved:
 		deliveries, halves, suppliers = _from_saved(saved, lifts, suppliers, per_unit, v)
 	out["suppliers"] = suppliers
+	out["propagators"] = propagators(doc)
 	out["halves"] = halves
 	out["deliveries"] = deliveries
 	out["supply_source"] = "saved" if saved else "proposed"
@@ -372,6 +373,22 @@ def _cutting_plan(doc):
 	        "weeks": rows}
 
 
+def propagators(doc):
+	"""Who can raise a delivery: our own propagation units, then the outside
+	propagators named under Who propagates on the plan."""
+	names = []
+	if frappe.db.has_column("Warehouse", "custom_sf_is_propagation_unit"):
+		names += frappe.get_all("Warehouse", filters={"custom_sf_is_propagation_unit": 1},
+		                        pluck="name", order_by="name")
+	for r in doc.get("plan_raisers") or []:
+		if r.party and r.party not in names:
+			names.append(r.party)
+	for c in doc.get("plan_consignments") or []:
+		if c.get("propagated_by") and c.propagated_by not in names:
+			names.append(c.propagated_by)
+	return names
+
+
 def _monday(week):
 	"""The Monday of an ISO week written 2026-W37."""
 	import datetime
@@ -426,6 +443,7 @@ def _from_saved(saved, lifts, suppliers, per_unit, v=None):
 			              if planted else None})
 		units = cint(c.units) or int(math.ceil(plants / per_unit - 1e-9))
 		rows.append({"no": len(rows) + 1, "row": c.name, "by_hand": cint(c.get("by_hand")),
+		             "propagated_by": c.get("propagated_by") or "",
 		             "order_by": c.order_week, "arrives": _week_label(arrives),
 		              "first_planting": c.lands_week, "plants": plants, "units": units,
 		              "past": 1 if order and order < today else 0,

@@ -168,9 +168,16 @@
 		const names = (d._suppliers || (d.suppliers || []).map((s) => s.supplier));
 		const pick = (cur) => `<select class="sfo-in" data-f="supplier">${[cur].concat(names.filter((n) => n !== cur))
 			.map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+		const props = d.propagators || [];
+		const choose = d._call && d.docstatus < 2 && d.supply_source === "saved" && props.length;
+		const propCell = (r) => choose
+			? `<td><select class="sfo-in" data-prop="${esc(r.row)}"><option value="">By the shares</option>`
+				+ props.map((n) => `<option${n === r.propagated_by ? " selected" : ""}>${esc(n)}</option>`).join("")
+				+ `</select></td>`
+			: `<td>${esc(r.propagated_by || "")}</td>`;
 		let h = `<h4>Deliveries <small>${rows.length}${past ? ` · <span class="pill bad">${past} should already have been ordered</span>` : ""}</small></h4>`
 			+ table(`<th>#</th><th>Order by</th><th>Arrives</th><th>Supplier</th><th class="r">${unit}</th>`
-				+ (lifted ? "<th>Planted (lifts)</th>" : "<th>Planted</th>") + (edit ? "<th></th>" : ""),
+				+ (lifted ? "<th>Planted (lifts)</th>" : "<th>Planted</th>") + `<th>Propagated by</th>` + (edit ? "<th></th>" : ""),
 				rows.map((r) => {
 					const who = (r.suppliers || []).map((s) => s.supplier).join(", ");
 					return `<td>${r.no}</td><td>${esc(r.order_by)}${r.past ? ' <span class="pill bad">past</span>' : ""}</td>`
@@ -182,6 +189,7 @@
 					+ `<td>${(r.lifts || []).length
 						? r.lifts.map((L) => `${esc(L.week)} <span class="dim">${L.share_pct}% · ${num(L.plants)}</span>`).join("<br>")
 						: esc(r.first_planting)}</td>`
+					+ propCell(r)
 					+ (edit ? `<td><button class="sfo-btn sfo-x" data-act="remove" data-row="${esc(r.row)}" title="Remove this delivery">✕</button></td>` : "");
 				}), { limit: edit ? 0 : 12 });
 		if (edit) {
@@ -470,6 +478,20 @@
 		const clr = el.querySelector("[data-filter-clear]");
 		if (clr) clr.addEventListener("click", () => { d._filter = null; render(el, d); });
 		if (d._editable) wire(el, d);
+		el.querySelectorAll("select[data-prop]").forEach((sel) => sel.addEventListener("change", () => {
+			el.querySelectorAll("select[data-prop]").forEach((x) => (x.disabled = true));
+			d._call(ED + "set_propagator", { plan: d.plan, row: sel.dataset.prop, propagator: sel.value }).then((r) => {
+				const next = Object.assign(r.overview || {}, { _editable: d._editable, _call: d._call,
+					_suppliers: d._suppliers, _onChanged: d._onChanged, _filter: d._filter,
+					_last: null });
+				render(el, next);
+				if (window.frappe && frappe.show_alert) frappe.show_alert({ message: r.done, indicator: "green" });
+			}, (e) => {
+				el.querySelectorAll("select[data-prop]").forEach((x) => (x.disabled = false));
+				const msg = (e && e.message) || String(e || "Could not change it");
+				if (window.frappe && frappe.msgprint) frappe.msgprint(msg); else alert(msg);
+			});
+		}));
 		el.querySelectorAll("[data-more]").forEach((a) => a.addEventListener("click", () => {
 			el.querySelectorAll("tr." + a.dataset.more).forEach((tr) => (tr.style.display = ""));
 			a.remove();
@@ -538,6 +560,7 @@
 			? Promise.all([go(METHOD, { plan }), go(ED + "suppliers", { plan }).catch(() => [])])
 			: go(METHOD, { plan }).then((d) => [d, null]);
 		return get.then(([d, names]) => {
+			if (d) d._call = go;
 			if (d && opts.editable) Object.assign(d, { _editable: true, _call: go,
 				_suppliers: names || null, _onChanged: opts.onChanged || null });
 			if (d && opts.last) d._last = opts.last;

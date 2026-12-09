@@ -85,18 +85,25 @@ class SummerFlowerPropagationPlan(Document):
 				planting[wk] = planting.get(wk, 0) + qty
 
 		for d in ov.get("deliveries") or []:
+			# A delivery given to someone is all theirs; one left open is split
+			# by the shares under Who propagates.
+			who = d.get("propagated_by")
+			mine = (1.0 if who == self.propagation_unit else 0.0) if who else share
+			if not mine:
+				continue
 			first = (d.get("lifts") or [{}])[0].get("week") or d.get("first_planting")
 			for part in d.get("suppliers") or []:
-				if not scale(part.get("units")):
+				units = int(round(cint(part.get("units")) * mine))
+				if not units:
 					continue
 				intake.append({"week_start_date": monday(d.get("arrives")), "week_iso": d.get("arrives") or "",
-				               "form": form, "source": part.get("supplier"),
-				               "units": scale(part.get("units")), "plants": scale(part.get("plants")),
+				               "form": form, "source": part.get("supplier"), "reference": _("Delivery {0}").format(d.get("no")),
+				               "units": units, "plants": int(round(cint(part.get("plants")) * mine)),
 				               "ready_on": monday(first), "ready_week": first or "",
 				               "deliver_on": monday(first), "plant_week": first or ""})
 			if not pooled:
 				for L in d.get("lifts") or []:
-					plant(L.get("week"), int(round(cint(L.get("plants")) * share)))
+					plant(L.get("week"), int(round(cint(L.get("plants")) * mine)))
 		for r in ap.get("root_withdrawals") or []:
 			if scale(r.get("roots")):
 				intake.append({"week_start_date": monday(r.get("week_iso")), "week_iso": r.get("week_iso"),
@@ -667,10 +674,9 @@ def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 	if not propagation_unit:
 		# Only our own units get a plan. Without a unit named, rebuild the plan
 		# of each own unit chosen under Who propagates; none chosen, none made.
-		units = []
-		for r in plan.get("plan_raisers") or []:
-			if r.party and not (r.alloc_type or "").startswith("Outside") and r.party not in units:
-				units.append(r.party)
+		from upande_summer_flowers.summer_flowers.delivery_edit import own_units_for
+
+		units = own_units_for(plan)
 		if not units:
 			out = {"name": None, "created": False, "changes": [],
 			       "skipped": _("None of our own propagation units raises this plan.")}
