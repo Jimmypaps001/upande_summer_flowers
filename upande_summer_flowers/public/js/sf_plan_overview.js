@@ -168,12 +168,9 @@
 		const names = (d._suppliers || (d.suppliers || []).map((s) => s.supplier));
 		const pick = (cur) => `<select class="sfo-in" data-f="supplier">${[cur].concat(names.filter((n) => n !== cur))
 			.map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
-		const props = d.propagators || [];
-		const choose = d._call && d.docstatus < 2 && d.supply_source === "saved" && props.length;
+		const choose = d._call && d.docstatus < 2 && d.supply_source === "saved" && canPickWho();
 		const propCell = (r) => choose
-			? `<td><select class="sfo-in" data-prop="${esc(r.row)}"><option value="">By the shares</option>`
-				+ props.map((n) => `<option${n === r.propagated_by ? " selected" : ""}>${esc(n)}</option>`).join("")
-				+ `</select></td>`
+			? `<td>${whoCell(r.row, r.propagator_kind)}</td>`
 			: `<td>${esc(r.propagated_by || "")}</td>`;
 		let h = `<h4>Deliveries <small>${rows.length}${past ? ` · <span class="pill bad">${past} should already have been ordered</span>` : ""}</small></h4>`
 			+ table(`<th>#</th><th>Order by</th><th>Arrives</th><th>Supplier</th><th class="r">${unit}</th>`
@@ -478,20 +475,23 @@
 		const clr = el.querySelector("[data-filter-clear]");
 		if (clr) clr.addEventListener("click", () => { d._filter = null; render(el, d); });
 		if (d._editable) wire(el, d);
-		el.querySelectorAll("select[data-prop]").forEach((sel) => sel.addEventListener("change", () => {
-			el.querySelectorAll("select[data-prop]").forEach((x) => (x.disabled = true));
-			d._call(ED + "set_propagator", { plan: d.plan, row: sel.dataset.prop, propagator: sel.value }).then((r) => {
+		wireWho(el, (row) => {
+			const r = (d.deliveries || []).find((x) => x.row === row) || {};
+			return { who: r.propagated_by, kind: r.propagator_kind };
+		}, (row, who) => {
+			el.querySelectorAll(".sfp-who select, .sfp-who input").forEach((x) => (x.disabled = true));
+			d._call(ED + "set_propagator", { plan: d.plan, row, propagator: who }).then((r) => {
 				const next = Object.assign(r.overview || {}, { _editable: d._editable, _call: d._call,
 					_suppliers: d._suppliers, _onChanged: d._onChanged, _filter: d._filter,
 					_last: null });
 				render(el, next);
 				if (window.frappe && frappe.show_alert) frappe.show_alert({ message: r.done, indicator: "green" });
 			}, (e) => {
-				el.querySelectorAll("select[data-prop]").forEach((x) => (x.disabled = false));
+				render(el, d);
 				const msg = (e && e.message) || String(e || "Could not change it");
 				if (window.frappe && frappe.msgprint) frappe.msgprint(msg); else alert(msg);
 			});
-		}));
+		});
 		el.querySelectorAll("[data-more]").forEach((a) => a.addEventListener("click", () => {
 			el.querySelectorAll("tr." + a.dataset.more).forEach((tr) => (tr.style.display = ""));
 			a.remove();
@@ -570,5 +570,55 @@
 		});
 	}
 
-	window.sfPlanOverview = { render, load, METHOD, style };
+	// Who propagates one delivery: a type, then a normal link field for it,
+	// with its filter shown and "create a new" filling that filter in.
+	const WHO_KINDS = {
+		unit: { doctype: "Warehouse", filters: { custom_sf_is_propagation_unit: 1 }, placeholder: "Propagation unit" },
+		outside: { doctype: "Supplier", filters: { custom_sf_is_propagator: 1, disabled: 0 }, placeholder: "Outside propagator" },
+	};
+	function whoCell(row, kind) {
+		return `<div class="sfp-who" data-row="${esc(row)}" style="display:flex;gap:6px;align-items:center;min-width:400px">`
+			+ `<select class="sfo-in" data-kind style="width:150px">`
+			+ [["", "By the shares"], ["unit", "Our unit"], ["outside", "Outside propagator"]]
+				.map(([v, l]) => `<option value="${v}"${v === (kind || "") ? " selected" : ""}>${l}</option>`).join("")
+			+ `</select><div data-link style="flex:1"></div></div>`;
+	}
+	function wireWho(el, current, pick) {
+		el.querySelectorAll(".sfp-who").forEach((box) => {
+			const row = box.dataset.row;
+			const cur = current(row) || {};
+			const kindSel = box.querySelector("[data-kind]");
+			const slot = box.querySelector("[data-link]");
+			const draw = (kind, value) => {
+				slot.innerHTML = "";
+				if (!kind) return;
+				const k = WHO_KINDS[kind];
+				const ctl = frappe.ui.form.make_control({
+					parent: $(slot),
+					df: {
+						fieldtype: "Link", fieldname: "who_" + row, options: k.doctype, placeholder: k.placeholder,
+						get_query: () => ({ filters: k.filters }),
+						get_route_options_for_new_doc: () => Object.assign({}, k.filters),
+						change() {
+							const v = ctl.get_value();
+							if (v && v !== cur.who) pick(row, v);
+						},
+					},
+					render_input: true,
+				});
+				ctl.$wrapper.css({ "margin-bottom": 0, "margin-top": 0 });
+				ctl.$wrapper.find(".control-label, .help-box").hide();
+				ctl.$wrapper.find(".form-group").css("margin-bottom", 0);
+				if (value) ctl.set_value(value);
+			};
+			draw(cur.kind || "", cur.who || "");
+			kindSel.addEventListener("change", () => {
+				if (!kindSel.value) return pick(row, "");
+				draw(kindSel.value, "");
+			});
+		});
+	}
+	const canPickWho = () => !!(window.frappe && frappe.ui && frappe.ui.form && window.$);
+
+	window.sfPlanOverview = { render, load, METHOD, style, whoCell, wireWho, canPickWho };
 })();

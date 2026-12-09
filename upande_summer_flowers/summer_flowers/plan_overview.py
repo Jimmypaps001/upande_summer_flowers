@@ -373,6 +373,13 @@ def _cutting_plan(doc):
 	        "weeks": rows}
 
 
+def _kind(who):
+	"""unit, outside, or blank for a delivery left to the shares."""
+	if not who:
+		return ""
+	return "unit" if cint(frappe.db.get_value("Warehouse", who, "custom_sf_is_propagation_unit")) else "outside"
+
+
 def propagators(doc):
 	"""Who can raise a delivery: our own propagation units, then the outside
 	propagators named under Who propagates on the plan."""
@@ -444,6 +451,7 @@ def _from_saved(saved, lifts, suppliers, per_unit, v=None):
 		units = cint(c.units) or int(math.ceil(plants / per_unit - 1e-9))
 		rows.append({"no": len(rows) + 1, "row": c.name, "by_hand": cint(c.get("by_hand")),
 		             "propagated_by": c.get("propagated_by") or "",
+		             "propagator_kind": _kind(c.get("propagated_by")),
 		             "order_by": c.order_week, "arrives": _week_label(arrives),
 		              "first_planting": c.lands_week, "plants": plants, "units": units,
 		              "past": 1 if order and order < today else 0,
