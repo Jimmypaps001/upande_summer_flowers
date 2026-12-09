@@ -309,8 +309,7 @@ def demand_vs_production_by_variety(farm=None, season=None):
 		prop = frappe.db.get_value(
 			"Summer Flower Propagation Plan",
 			{"production_plan": r.name, "docstatus": ["<", 2]},
-			["name", "status", "first_sticking_date", "total_cuttings_required",
-			 "cuttings_uncovered", "tc_plants_required", "tc_order_date"],
+			["name", "status"],
 			as_dict=True)
 		proc = frappe.db.get_value(
 			"Summer Flower Procurement Plan",
@@ -467,37 +466,8 @@ def tc_derivation(plan=None, variety=None, farm=None):
 	      "ramp_weeks": 0, "full_capacity_date": "", "lost_to_ramp": 0,
 	      # The build-up these figures assume. Without it a caller seeding a
 	      "build_up_cycles": 0}
-	rows = frappe.get_all(
-		"Summer Flower Propagation Plan",
-		filters={"production_plan": dv["plan"], "status": ["!=", "Rejected"]},
-		fields=["name", "tc_plants_required", "tc_order_date", "tc_on_farm_date",
-		        "first_sticking_date", "mother_plants_required", "peak_bench_sqm",
-		        "ramp_weeks", "full_capacity_date", "cuttings_lost_to_ramp",
-		        "tc_cost", "status"],
-		order_by="creation desc", limit=1)
-	if rows:
-		r = rows[0]
-		tc.update({
-			"tc_plants": cint(r.tc_plants_required),
-			"tc_order_date": str(r.tc_order_date or ""),
-			"tc_on_farm_date": str(r.tc_on_farm_date or ""),
-			"first_sticking_date": str(r.first_sticking_date or ""),
-			"tc_source": r.name, "tc_status": r.status,
-			"tc_cost": flt(r.tc_cost),
-			"ramp_weeks": cint(r.ramp_weeks),
-			"full_capacity_date": str(r.full_capacity_date or ""),
-			"lost_to_ramp": cint(r.cuttings_lost_to_ramp),
-		})
-		if cint(r.mother_plants_required):
-			# The plan nets off standing motherstock and sizes on the worst uncovered
-			if cint(r.mother_plants_required) != mothers:
-				steps[-1]["note"] += _(
-					" — {0} says {1} after netting off standing motherstock"
-				).format(r.name, cint(r.mother_plants_required))
-				steps[-1]["value"] = cint(r.mother_plants_required)
-			mothers = cint(r.mother_plants_required)
-	elif mothers:
-		# No propagation plan yet, so size the order the same way one would: run an
+	if mothers:
+		# Size the order: run a
 		probe = frappe.new_doc("Summer Flower Motherstock Batch")
 		probe.variety, probe.farm, probe.protocol = dv["variety"], dv["farm"], v.name
 		probe.peak_weekly_cuttings = cuttings
@@ -511,7 +481,7 @@ def tc_derivation(plan=None, variety=None, farm=None):
 				"tc_order_date": str(probe.tc_order_date or ""),
 				"tc_on_farm_date": str(probe.tc_on_farm_date or ""),
 				"first_sticking_date": str(probe.first_sticking_date or ""),
-				"tc_source": "sized here — no propagation plan yet",
+				"tc_source": "sized here",
 				"tc_cost": flt(probe.tc_cost),
 				"ramp_weeks": cint(probe.ramp_weeks),
 				"full_capacity_date": str(probe.max_pc_date or ""),
@@ -964,19 +934,20 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 		else cint(v.max_multiplication_cycles))
 	recommended = int(math.ceil(v.tc_plants_for(mothers, cycles))) if mothers else 0
 
-	# The propagation plan nets off standing motherstock, so where one exists its
+	# The agreed Motherstock Plan nets off standing motherstock, so where one exists
+	# its order is the one the plan is running on.
 	prop = frappe.get_all(
 		"Summer Flower Propagation Plan",
 		filters=_prop_filters(plan),
-		fields=["name", "tc_plants_required", "mother_plants_required",
-		        "tc_order_date", "tc_on_farm_date", "first_sticking_date",
-		        "full_capacity_date", "ramp_weeks", "cuttings_uncovered",
-		        "total_cuttings_required", "tc_cost", "status",
-		        "plants_short", "stems_at_risk", "total_plants_to_stick"],
+		fields=["name", "status"],
 		order_by="creation desc", limit=1)
 	prop = prop[0] if prop else None
+	agreed_ms = frappe.db.get_value(
+		"Summer Flower Motherstock Plan", {"production_plan": plan},
+		["tc_to_order", "order_by_date", "tc_arrival_date", "first_cut_date"],
+		as_dict=True)
 
-	chosen = cint(tc_qty) or (cint(prop.tc_plants_required) if prop else recommended)
+	chosen = cint(tc_qty) or (cint(agreed_ms.tc_to_order) if agreed_ms else recommended)
 	factor = v.multiplication_factor(cycles)
 	pool_for = lambda tc: int(round(cint(tc) * factor))
 	cover_of_peak = (pool_for(chosen) * per_week / cuttings * 100) if cuttings else 0
@@ -986,8 +957,8 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 		order_date = getdate(order_date)
 	elif p.tc_choice_committed and p.tc_order_date_committed:
 		order_date = getdate(p.tc_order_date_committed)
-	elif prop and prop.tc_order_date and cycles == cint(v.max_multiplication_cycles):
-		order_date = getdate(prop.tc_order_date)
+	elif agreed_ms and agreed_ms.order_by_date and cycles == cint(v.max_multiplication_cycles):
+		order_date = getdate(agreed_ms.order_by_date)
 	else:
 		order_date = tc_order_by_date(v, _first_sticking_for(plan), cycles=cycles)
 
@@ -1017,7 +988,7 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 				"today for any order to reach them.")
 
 	base = cint(solved["tc_qty"]) if (solved and solved.get("solved")) else (
-		cint(prop.tc_plants_required) if prop else recommended)
+		cint(agreed_ms.tc_to_order) if agreed_ms else recommended)
 
 	return {
 		"order_date_used": str(order_date or ""),
@@ -1062,14 +1033,6 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 			for c in range(1, max(5, cycles + 2))
 		],
 		# What the plan is actually committed to, so the dashboard can show a tried
-		"sourcing": ({
-			"propagation_plan": prop.name,
-			"plants_to_stick": cint(prop.total_plants_to_stick),
-			"plants_short": cint(prop.plants_short),
-			"stems_at_risk": cint(prop.stems_at_risk),
-			"cuttings_uncovered": cint(prop.cuttings_uncovered),
-			"cuttings_required": cint(prop.total_cuttings_required),
-		} if prop else None),
 		"committed": bool(p.tc_choice_committed),
 		"committed_tc": cint(p.tc_plants_committed),
 		"committed_order_date": str(p.tc_order_date_committed or ""),
@@ -1079,13 +1042,11 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 		"multiplication_factor": factor,
 		"recommended_tc": recommended,
 		"propagation_plan": prop.name if prop else None,
-		"propagation_tc": cint(prop.tc_plants_required) if prop else 0,
 		"propagation_status": prop.status if prop else None,
-		"order_date": str(prop.tc_order_date or "") if prop else "",
-		"on_farm_date": str(prop.tc_on_farm_date or "") if prop else "",
-		"first_cut_date": str(prop.first_sticking_date or "") if prop else "",
-		"full_capacity_date": str(prop.full_capacity_date or "") if prop else "",
-		"ramp_weeks": cint(prop.ramp_weeks) if prop else len(v.ramp_ratios()),
+		"order_date": str(agreed_ms.order_by_date or "") if agreed_ms else "",
+		"on_farm_date": str(agreed_ms.tc_arrival_date or "") if agreed_ms else "",
+		"first_cut_date": str(agreed_ms.first_cut_date or "") if agreed_ms else "",
+		"ramp_weeks": len(v.ramp_ratios()),
 		"chosen_tc": chosen,
 		"chosen_pool": pool_for(chosen),
 		"chosen_cover_pct": round(cover_of_peak, 1),
@@ -1116,8 +1077,7 @@ def plan_whatif(plan=None, variety=None, farm=None, tc_qty=None, week_overrides=
 	prop = frappe.get_all(
 		"Summer Flower Propagation Plan",
 		filters=_prop_filters(plan),
-		fields=["name", "tc_plants_required", "tc_order_date",
-		        "mother_plants_required"],
+		fields=["name"],
 		order_by="creation desc", limit=1)
 	prop = prop[0] if prop else None
 
@@ -1134,7 +1094,7 @@ def plan_whatif(plan=None, variety=None, farm=None, tc_qty=None, week_overrides=
 	# The line as the solver works it out, for the multiplication being asked for.
 	agreed = frappe.db.get_value(
 		"Summer Flower Motherstock Plan", {"production_plan": plan},
-		["tc_to_order", "multiplications"], as_dict=True)
+		["tc_to_order", "multiplications", "order_by_date"], as_dict=True)
 	if agreed and multiplications in (None, "") and not cint(tc_qty):
 		multiplications = cint(agreed.multiplications)
 		tc_qty = cint(agreed.tc_to_order)
@@ -1167,9 +1127,9 @@ def plan_whatif(plan=None, variety=None, farm=None, tc_qty=None, week_overrides=
 			"covers": 1 if built and not cint(built.get("unmet_stems")) else 0,
 			"shortfall": 0,
 			"propagation_plan": prop.name if prop else None,
-			"current": {"tc_qty": cint(prop.tc_plants_required) if prop else 0,
-			            "order_date": (str(prop.tc_order_date)
-			                           if prop and prop.tc_order_date else None),
+			"current": {"tc_qty": cint(agreed.tc_to_order) if agreed else 0,
+			            "order_date": (str(agreed.order_by_date)
+			                           if agreed and agreed.order_by_date else None),
 			            "divert_weeks": 0},
 			"baseline": {
 				"coverage_pct": flt(p.coverage_pct),
@@ -1204,8 +1164,8 @@ def plan_whatif(plan=None, variety=None, farm=None, tc_qty=None, week_overrides=
 		order_date = asked_date
 	elif chosen_line.get("order_by"):
 		order_date = getdate(chosen_line["order_by"])
-	elif prop and prop.tc_order_date:
-		order_date = prop.tc_order_date
+	elif agreed and agreed.order_by_date:
+		order_date = agreed.order_by_date
 	else:
 		order_date = tc_order_by_date(v, _first_sticking_for(plan))
 	if not order_date:
@@ -1245,8 +1205,8 @@ def plan_whatif(plan=None, variety=None, farm=None, tc_qty=None, week_overrides=
 		"propagation_plan": prop.name if prop else None,
 		# What the plan is running on now, so the three levers can be shown as
 		"current": {
-			"tc_qty": cint(prop.tc_plants_required) if prop else 0,
-			"order_date": str(prop.tc_order_date) if prop and prop.tc_order_date else None,
+			"tc_qty": cint(agreed.tc_to_order) if agreed else 0,
+			"order_date": str(agreed.order_by_date) if agreed and agreed.order_by_date else None,
 			"divert_weeks": cint(frappe.db.get_value(
 				"Summer Flower Motherstock Plan",
 				{"production_plan": plan}, "multiplications") or 0),
@@ -1657,12 +1617,16 @@ def simulate_lifecycle(version, tc_qty, order_date, num_cycles=None, to_prop_pct
 	if plan:
 		pr = frappe.get_all(
 			"Summer Flower Propagation Plan", filters=_prop_filters(plan),
-			fields=["peak_weekly_cuttings", "peak_week", "mother_plants_required"],
-			order_by="creation desc", limit=1)
+			fields=["name"], order_by="creation desc", limit=1)
 		if pr:
-			res["peak_cuttings_needed"] = cint(pr[0].peak_weekly_cuttings)
-			res["peak_cuttings_week"] = pr[0].peak_week
-			res["mother_plants_required"] = cint(pr[0].mother_plants_required)
+			wk = frappe.get_all(
+				"Summer Flower Propagation Week",
+				filters={"parent": pr[0].name, "parenttype": "Summer Flower Propagation Plan"},
+				fields=["year", "week_no", "cuttings_required"])
+			peak = max(wk, key=lambda w: cint(w.cuttings_required), default=None)
+			if peak:
+				res["peak_cuttings_needed"] = cint(peak.cuttings_required)
+				res["peak_cuttings_week"] = "%s-W%02d" % (peak.year, cint(peak.week_no))
 	return res
 
 
@@ -2736,40 +2700,28 @@ def propagation_detail(plan=None, propagation_plan=None, variety=None, farm=None
 		"propagation_plan": d.name,
 		"plan": d.production_plan,
 		"variety": d.variety, "farm": d.farm, "status": d.status,
-		"currency": d.currency,
 		"protocol": d.protocol,
 		"protocol_status": pp["status"],
 		"protocol_stale": cint(pp["stale"]),
 		"protocol_note": pp["note"],
+		# Read off the plan's own weeks; the plan holds no totals of its own.
 		"totals": {
-			"plants_to_stick": cint(d.total_plants_to_stick),
-			"cuttings_required": cint(d.total_cuttings_required),
-			"cuttings_per_plant": flt(d.cuttings_per_plant),
-			"weeks_sticking": cint(d.weeks_sticking),
-			"peak_weekly_cuttings": cint(d.peak_weekly_cuttings),
-			"peak_week": d.peak_week,
-			"from_existing": cint(d.cuttings_from_existing),
-			"from_new": cint(d.cuttings_from_new),
-			"uncovered": cint(d.cuttings_uncovered),
-			"existing_cover_pct": flt(d.existing_cover_pct),
-			"mother_plants": cint(d.mother_plants_required),
-			"bench_sqm": flt(d.peak_bench_sqm),
-			"tc_plants": cint(d.tc_plants_required),
-			"tc_order_date": str(d.tc_order_date or ""),
-			"tc_on_farm_date": str(d.tc_on_farm_date or ""),
-			"first_sticking_date": str(d.first_sticking_date or ""),
-			"tc_cost": flt(d.tc_cost), "total_cost": flt(d.total_cost),
-			"batches_created": cint(d.motherstock_batches_created),
-			"requests_created": cint(d.seedling_requests_created),
-			"ramp_weeks": cint(d.ramp_weeks),
-			"full_capacity_date": str(d.full_capacity_date or ""),
-			"lost_to_ramp": cint(d.cuttings_lost_to_ramp),
-			"ramp_short_weeks": cint(d.ramp_short_weeks),
-			"mother_plants_to_cover_ramp": cint(d.mother_plants_to_cover_ramp),
-			"plants_short": cint(d.plants_short),
-			"stems_at_risk": cint(d.stems_at_risk),
+			"plants_to_stick": sum(cint(r.plants_to_stick) for r in d.weeks),
+			"cuttings_required": sum(cint(r.cuttings_required) for r in d.weeks),
+			"weeks_sticking": len(d.weeks),
+			"peak_weekly_cuttings": max((cint(r.cuttings_required) for r in d.weeks),
+			                            default=0),
+			"peak_week": next(("%s-W%02d" % (r.year, cint(r.week_no))
+			                   for r in sorted(d.weeks, key=lambda r: -cint(r.cuttings_required))[:1]),
+			                  None),
+			"cuttings_per_plant": (
+				sum(cint(r.cuttings_required) for r in d.weeks)
+				/ sum(cint(r.plants_to_stick) for r in d.weeks)
+				if sum(cint(r.plants_to_stick) for r in d.weeks) else 0),
+			"from_existing": sum(cint(r.from_existing_ms) for r in d.weeks),
+			"from_new": sum(cint(r.from_new_ms) for r in d.weeks),
+			"uncovered": sum(cint(r.shortfall) for r in d.weeks),
 		},
-		"warning": d.schedule_warning,
 		# Mother plants, not cuttings. A week's cuttings are what the field wants;
 		"weeks": [{
 			"year": r.year, "week_no": r.week_no,
@@ -2809,33 +2761,6 @@ def propagation_detail(plan=None, propagation_plan=None, variety=None, farm=None
 			"days_late": cint(r.days_late),
 			"state": r.state, "recorded_from": r.recorded_from,
 		} for r in d.intake],
-		"actuals": {
-			"recorded": cint(d.actuals_recorded),
-			"reported_to": str(d.reported_to or ""),
-			"weeks_closed": cint(d.weeks_closed),
-			"tc_received": cint(d.tc_received),
-			"roots_withdrawn": cint(d.roots_withdrawn),
-			"plants_to_farm": cint(d.plants_to_farm),
-			"plants_lost": cint(d.plants_lost),
-			"short": cint(d.delivered_short),
-			"ahead": cint(d.delivered_ahead),
-			"carried_short": cint(d.carried_short),
-			"survival_pct": flt(d.actual_survival_pct),
-			"survival_basis": d.survival_basis,
-			"note": d.actuals_note,
-			"baseline_on": str(d.baseline_taken_on or ""),
-			"replan_cover": cint(d.replan_cover),
-			"replan_still_short": cint(d.replan_still_short),
-			"replan_note": d.replan_note,
-		},
-		"sources": [{
-			"source_type": r.source_type, "batch": r.motherstock_batch,
-			"mother_plants": cint(r.mother_plants),
-			"weekly_capacity": cint(r.weekly_capacity),
-			"available_from": str(r.available_from or ""),
-			"available_to": str(r.available_to or ""),
-			"notes": r.notes,
-		} for r in d.sources],
 		"batches": batches,
 		# Who else is raising this season. The allocation lives on the
 		"procurement": d.procurement_summary(),
@@ -3069,13 +2994,10 @@ def confirm_tc_choice(plan, tc_qty=None, order_date=None, cycles=None, reason=No
 	if prop and cint(prop[0].docstatus) == 0:
 		prop_name = prop[0].name
 		pd = frappe.get_doc("Summer Flower Propagation Plan", prop_name)
-		if cint(pd.tc_plants_required) != tc_qty or (
-				order_date and getdate(pd.tc_order_date or order_date) != order_date):
-			pd.tc_plants_required = tc_qty
-			if order_date:
-				pd.tc_order_date = order_date
-			pd.save(ignore_permissions=True)
-			changed.append(_("propagation plan {0}").format(prop_name))
+		# The plan reads the committed choice from the production plan when it
+		# rebuilds, so saving it is what carries the new order into its intake.
+		pd.save(ignore_permissions=True)
+		changed.append(_("propagation plan {0}").format(prop_name))
 	elif prop:
 		changed.append(_("propagation plan {0} is submitted and was left alone")
 		               .format(prop[0].name))
@@ -3303,15 +3225,6 @@ def record_propagation_actual(propagation_plan, event, actual_date, units=0,
 	return {"name": a.name, "event": a.event, "date": str(a.actual_date)}
 
 
-@frappe.whitelist()
-def accept_propagation_replan(propagation_plan):
-	"""Take the re-plan in, from the planning page."""
-	from upande_summer_flowers.summer_flowers import propagation_actuals as pa
-
-	_guard()
-	return pa.accept(propagation_plan)
-
-
 # ---------------------------------------------------------- the unit's calendar
 PROP_EVENT_TYPES = {
 	"tc_order": "Order tissue culture",
@@ -3337,9 +3250,23 @@ def propagation_varieties(farm=None, season=None):
 		filters["season"] = season
 	rows = frappe.get_all(
 		"Summer Flower Propagation Plan", filters=filters,
-		fields=["variety", "farm", "season", "name", "status",
-		        "total_plants_to_stick", "first_sticking_date"],
+		fields=["variety", "farm", "season", "name", "status"],
 		order_by="season_start_year desc")
+	# What each plan sticks and when it starts, read off its weeks.
+	week_rows = frappe.get_all(
+		"Summer Flower Propagation Week",
+		filters={"parent": ["in", [r.name for r in rows] or [""]],
+		         "parenttype": "Summer Flower Propagation Plan"},
+		fields=["parent", "plants_to_stick", "week_start_date"])
+	stuck, first = {}, {}
+	for w in week_rows:
+		stuck[w.parent] = stuck.get(w.parent, 0) + cint(w.plants_to_stick)
+		if w.week_start_date and (w.parent not in first
+		                          or w.week_start_date < first[w.parent]):
+			first[w.parent] = w.week_start_date
+	for r in rows:
+		r["total_plants_to_stick"] = stuck.get(r.name, 0)
+		r["first_sticking_date"] = first.get(r.name)
 	out = {}
 	for r in rows:
 		if not r.variety:
@@ -3402,13 +3329,6 @@ def propagation_schedule(propagation_plan=None, plan=None, variety=None,
 			"title": title, "qty": cint(qty) if qty else None,
 			"note": note, "source": source, "ref": ref,
 		})
-
-	t = detail["totals"]
-	add(t.get("tc_order_date"), "tc_order",
-	    _("Order {0} tissue culture plants").format(t.get("tc_plants") or 0),
-	    qty=t.get("tc_plants"), source="plan")
-	add(t.get("tc_on_farm_date"), "tc_arrive",
-	    _("Tissue culture due on farm"), qty=t.get("tc_plants"), source="plan")
 
 	for c in detail.get("consignments", []):
 		label = c.get("form") or _("material")

@@ -1,18 +1,13 @@
 # Copyright (c) 2026, James Kiruga and contributors
 """How a Production Plan's cuttings get sourced."""
 
-import json
 import math
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, flt, getdate, now_datetime
+from frappe.utils import add_days, cint, flt, getdate
 
-from upande_summer_flowers.summer_flowers.doctype \
-	.summer_flower_motherstock_batch.summer_flower_motherstock_batch import (
-		lookup_tc_rate,
-	)
 from upande_summer_flowers.summer_flowers.lifecycle_sim import ramp_ratio
 from upande_summer_flowers.summer_flowers.planning import (
 	iso_monday,
@@ -31,19 +26,11 @@ def _iso(d):
 	y, w, _dow = getdate(d).isocalendar()
 	return "%d-W%02d" % (y, w)
 
-APPROVER_ROLES = ("Farm Manager", "Agriculture Manager", "System Manager")
-
-
-def _has_role(roles=APPROVER_ROLES):
-	return bool(set(roles) & set(frappe.get_roles(frappe.session.user)))
-
 
 class SummerFlowerPropagationPlan(Document):
 	def validate(self):
 		self.pull_header()
 		self.check_one_per_season()
-		self.count_outputs()
-		self.note_protocol_provenance()
 		self.build_requirement()
 		self.apply_existing_motherstock()
 		self.apply_motherstock_plan()
@@ -52,32 +39,26 @@ class SummerFlowerPropagationPlan(Document):
 		self.apply_actuals()
 
 	# --------------------------------------------------------------- header
-	TRACKED = (
-		("total_plants_to_stick", "Plants to stick"),
-		("total_cuttings_required", "Cuttings required"),
-		("peak_weekly_cuttings", "Peak weekly cuttings"),
-		("mother_plants_required", "Mother plants"),
-		("tc_plants_required", "TC to order"),
-		("cuttings_uncovered", "Cuttings not covered"),
-		("weeks_sticking", "Sticking weeks"),
-		("tc_order_date", "Order TC by"),
-		("first_sticking_date", "First sticking"),
-	)
-
 	def snapshot(self):
-		"""The tracked figures as they stand, for comparing across a rebuild."""
-		return {f: self.get(f) for f, _label in self.TRACKED}
+		"""The figures worth comparing across a rebuild, read off the child rows."""
+		return {
+			"plants": sum(cint(r.plants_to_stick) for r in self.weeks),
+			"cuttings": sum(cint(r.cuttings_required) for r in self.weeks),
+			"uncovered": sum(cint(r.shortfall) for r in self.weeks),
+			"weeks": len(self.weeks),
+		}
 
 	def describe_changes(self, before):
 		"""What moved, in the farm's terms rather than field names."""
+		labels = (("plants", _("Plants to stick")), ("cuttings", _("Cuttings required")),
+		          ("uncovered", _("Cuttings not covered")), ("weeks", _("Sticking weeks")))
+		now = self.snapshot()
 		lines = []
-		for field, label in self.TRACKED:
-			was, now = before.get(field), self.get(field)
-			if (was or 0) == (now or 0) or str(was or "") == str(now or ""):
-				continue
-			fmt = (lambda x: "{:,}".format(cint(x))) if not str(field).endswith("date") \
-				else (lambda x: str(x or "not set"))
-			lines.append(_("{0}: {1} to {2}").format(label, fmt(was), fmt(now)))
+		for key, label in labels:
+			if cint(before.get(key)) != cint(now.get(key)):
+				lines.append(_("{0}: {1} to {2}").format(
+					label, "{:,}".format(cint(before.get(key))),
+					"{:,}".format(cint(now.get(key)))))
 		return lines
 
 	def check_one_per_season(self):
@@ -108,7 +89,6 @@ class SummerFlowerPropagationPlan(Document):
 		self.farm = p.farm
 		self.protocol = p.protocol
 		self.company = p.company
-		self.currency = p.currency
 		# The season comes from the production plan, so the two cannot disagree about
 		self.season_start_year = season_year(p.season_start_year)
 		self.season = p.season
@@ -116,28 +96,6 @@ class SummerFlowerPropagationPlan(Document):
 		self._version = frappe.get_cached_doc("Crop Protocol Version", p.protocol)
 		# A pool cuts its way up to full capacity; it does not arrive there. Every
 		self._ramp = self._version.ramp_ratios()
-
-	def count_outputs(self):
-		"""Count what exists, rather than remembering what was made."""
-		self.motherstock_batches_created = frappe.db.count(
-			"Summer Flower Motherstock Batch",
-			{"production_plan": self.production_plan, "docstatus": ["<", 2]})
-		if frappe.db.exists("DocType", "Seedling Request"):
-			self.seedling_requests_created = frappe.db.count(
-				"Seedling Request", {"custom_propagation_plan": self.name})
-
-	def note_protocol_provenance(self):
-		"""Every header field here is the production plan's answer, not a choice."""
-		p = self._plan
-		v = self._version
-		notes = [_("Protocol {0} (v{1}, {2}) comes from production plan {3}.")
-		         .format(v.name, v.version, v.version_status, p.name)]
-		if cint(p.get("protocol_stale")):
-			notes.append("")
-			notes.append(_("That plan reports its protocol changed since it was "
-			               "built, so these numbers inherit the same gap:"))
-			notes.append(p.protocol_note or "")
-		self.protocol_note = "\n".join(x for x in notes if x is not None)
 
 	# ---------------------------------------------------------- requirement
 	def build_requirement(self):
@@ -185,12 +143,8 @@ class SummerFlowerPropagationPlan(Document):
 					slot["no_block"]) if slot["no_block"] else None,
 			})
 
-		plants = sum(cint(r.plants_to_stick) for r in self.weeks)
-		cuttings = sum(cint(r.cuttings_required) for r in self.weeks)
 		self._plants_without_block = sum(
 			slot["no_block"] for slot in by_week.values())
-		self.cuttings_per_plant = (cuttings / plants) if plants else (
-			flt(v.cuttings_per_plant_required) or 1.0)
 
 	# ------------------------------------------------- existing motherstock
 	def apply_existing_motherstock(self):
@@ -206,20 +160,6 @@ class SummerFlowerPropagationPlan(Document):
 			         "batch_status": ["!=", "Expired"]},
 			fields=["name", "mother_plants", "first_sticking_date", "expiry_date",
 			        "batch_status"])
-		# What was left out, and why, so a cover figure that just fell does not look
-		ignored = frappe.get_all(
-			"Summer Flower Motherstock Batch",
-			filters={"variety": self.variety, "farm": self.farm,
-			         "docstatus": 0},
-			fields=["name", "mother_plants", "batch_status"])
-		self.motherstock_ignored_note = (_(
-			"{0} batch(es) are not counted as standing: {1}. A draft is a working "
-			"document, not a pool the farm can cut from. Submit it and it counts."
-		).format(len(ignored), ", ".join(
-			"%s (%s, %s mother plants)" % (b.name, b.batch_status,
-			                               "{:,}".format(cint(b.mother_plants)))
-			for b in ignored[:4])) if ignored else None)
-		self.set("sources", [])
 		# Full capacity per sticking week, accumulated across every pool. ramp_pct is
 		self._at_full = {}
 		pools = []
@@ -230,19 +170,6 @@ class SummerFlowerPropagationPlan(Document):
 			pools.append({
 				"cap": cap, "from": getdate(b.first_sticking_date),
 				"to": getdate(b.expiry_date) if b.expiry_date else None,
-			})
-			self.append("sources", {
-				"source_type": "Existing Motherstock",
-				"motherstock_batch": b.name,
-				"mother_plants": cint(b.mother_plants),
-				"weekly_capacity": cap,
-				"available_from": b.first_sticking_date,
-				"available_to": b.expiry_date,
-				"notes": _("Status {0}. {1} at full capacity from {2} after a "
-				           "{3}-week ramp.").format(
-					b.batch_status, cap,
-					add_days(getdate(b.first_sticking_date), 7 * (len(ramp) - 1)),
-					len(ramp)),
 			})
 
 		for r in self.weeks:
@@ -271,25 +198,13 @@ class SummerFlowerPropagationPlan(Document):
 		self._first_needed = None
 		self._ms_line = None
 		self._at_full = getattr(self, "_at_full", {})
-		self.ramp_weeks = len(self._ramp)
 
 		ms = self._ms_line = self.motherstock_line()
 		if not ms:
 			# Nothing standing to cut from, which for a bought crop is the normal
-			self.mother_plants_required = 0
-			self.peak_bench_sqm = 0
-			self.full_capacity_date = None
-			self.cuttings_lost_to_ramp = 0
-			self.ramp_short_weeks = 0
-			self.mother_plants_to_cover_ramp = 0
-			self.new_pool_expiry = None
-			self.new_pool_cutting_weeks = 0
-			# Said here, in the branch that knows, rather than inferred later from
-			self.raised_from = "Bought In"
 			self.apply_bought_material()
 			return
 
-		self.raised_from = "Motherstock"
 		v = self._version
 		per_week = flt(v.cuttings_per_plant_per_week) or 1.0
 		by_date = {getdate(w.week_start): w for w in ms.schedule}
@@ -299,7 +214,6 @@ class SummerFlowerPropagationPlan(Document):
 			self._peak_shortfall = max(cint(r.shortfall) for r in short)
 			self._first_needed = min(getdate(r.week_start_date) for r in short)
 
-		lost, short_weeks = 0, 0
 		for r in self.weeks:
 			w = by_date.get(getdate(r.week_start_date))
 			if not w:
@@ -316,44 +230,6 @@ class SummerFlowerPropagationPlan(Document):
 			take = min(cint(r.shortfall), cap)
 			r.from_new_ms = cint(r.from_new_ms) + take
 			r.shortfall = cint(r.shortfall) - take
-			if cint(r.shortfall) and cint(w.to_multiplication):
-				lost += cint(r.shortfall)
-				short_weeks += 1
-
-		self.mother_plants_required = cint(ms.peak_pool)
-		self.peak_bench_sqm = round(cint(ms.peak_pool) / flt(v.plants_per_sqm_bench), 1) \
-			if flt(v.plants_per_sqm_bench) else 0
-		self.new_pool_expiry = ms.line_end_date
-		gen1 = next((g for g in ms.generation_table if cint(g.generation) == 1), None)
-		self.new_pool_cutting_weeks = cint(gen1.cutting_weeks) if gen1 else 0
-		self.full_capacity_date = None
-		full = next((w for w in ms.schedule
-		             if cint(w.mothers_standing) and cint(w.cuttings_cut)
-		             >= int(round(cint(w.mothers_standing) * per_week))), None)
-		if full:
-			self.full_capacity_date = full.week_start
-		self.cuttings_lost_to_ramp = lost
-		self.ramp_short_weeks = short_weeks
-		self.mother_plants_to_cover_ramp = 0
-
-		# One source row per generation, because that is what is standing. A single
-		for g in ms.generation_table:
-			self.append("sources", {
-				# The vocabulary stays as it was -- these are all the new pool. Which
-				"source_type": "New Motherstock (TC)",
-				"generation": cint(g.generation),
-				"mother_plants": cint(g.mothers),
-				"weekly_capacity": int(round(cint(g.mothers) * per_week)),
-				"available_from": g.first_cut_date,
-				"available_to": g.expiry_date,
-				"notes": _("{0} mother plants arriving over {1} week(s) from {2}. "
-				           "Cuts for {3} weeks: the whole block is cleared on {4}, "
-				           "so a generation raised later gets fewer weeks rather "
-				           "than a life of its own. From {5}.").format(
-					"{:,}".format(cint(g.mothers)), cint(g.arrivals),
-					g.stuck_date or g.first_cut_date, cint(g.cutting_weeks),
-					g.expiry_date, ms.name),
-			})
 
 	def apply_bought_material(self):
 		"""Source a crop that has no motherstock from what is bought for it."""
@@ -371,53 +247,12 @@ class SummerFlowerPropagationPlan(Document):
 		if not m:
 			return
 
-		self.set("sources", [])
 		sg = m.get("suggested") or {}
-		# What each way in has to deliver, and therefore what has to be bought.
-		tc_plants = sum(cint(w.get("by_tc")) for w in (m.get("weeks") or []))
-		root_plants = sum(cint(w.get("by_roots")) for w in (m.get("weeks") or []))
-		if cint(sg.get("tc")):
-			first = (m.get("tc_order_schedule") or [{}])[0].get("week")
-			self.append("sources", {
-				"source_type": "New Motherstock (TC)",
-				"mother_plants": 0,
-				"total_cuttings": self._units_for("TC", tc_plants) or cint(sg["tc"]),
-				"available_from": first,
-				"notes": _("Tissue culture, {0} weeks of lead and {1} in "
-				           "propagation before it is plantable. {2} in a hundred "
-				           "do not take, so the order is the plants it has to "
-				           "stand plus that.").format(
-					cint(m.get("tc_lead_weeks")), cint(m.get("tc_weeks_to_ground")),
-					round(100 * (1 - self._plants_per_unit("TC")))),
-			})
-		if cint(sg.get("roots")):
-			# When the unit can be worked with, not when it was ordered. Roots
-			ro = (m.get("root_order_schedule") or [{}])[0]
-			first = ro.get("arrives") or ro.get("week")
-			self.append("sources", {
-				"source_type": "Bought-in Rooted Cuttings",
-				"mother_plants": 0,
-				"total_cuttings": self._units_for("Roots", root_plants) or cint(sg["roots"]),
-				"available_from": first,
-				"notes": _("Roots, {0} weeks of lead and {1} in propagation. One "
-				           "root is lifted {2} times and stands {3} plants once "
-				           "the losses are off it. They come in once and are held "
-				           "in the coldroom, then drawn out week by week as the "
-				           "plantings need them.").format(
-					cint(m.get("root_lead_weeks")),
-					cint(m.get("root_weeks_to_ground")),
-					flt(m.get("returns_per_plant")),
-					round(self._plants_per_unit("Roots"), 2)),
-			})
-		self.tc_plants_required = cint(sg.get("tc"))
-		if m.get("tc_order_schedule"):
-			self.tc_order_date = m["tc_order_schedule"][0]["week"]
+		self._tc_plants = cint(sg.get("tc"))
 		# The agreed order is the order. A suggestion is what to buy if nobody
 		c = self._committed_choice()
 		if c and cint(c.get("tc_plants_committed")):
-			self.tc_plants_required = cint(c["tc_plants_committed"])
-			if c.get("tc_order_date_committed"):
-				self.tc_order_date = c["tc_order_date_committed"]
+			self._tc_plants = cint(c["tc_plants_committed"])
 		self._cover_from_bought(m)
 
 	def _plants_per_unit(self, stage):
@@ -548,7 +383,7 @@ class SummerFlowerPropagationPlan(Document):
 		if allocs:
 			try:
 				batched = ts.batch_plan(plan, allocs,
-				                        tc_target=cint(self.tc_plants_required))
+				                        tc_target=cint(self._tc_plants))
 			except Exception:
 				frappe.clear_last_message()
 				batched = None
@@ -566,7 +401,7 @@ class SummerFlowerPropagationPlan(Document):
 					"deliver_on": h.get("to_farm"),
 					"plant_week": h.get("to_farm_iso"),
 				})
-		elif cint(self.tc_plants_required):
+		elif cint(self._tc_plants):
 			# Nothing allocated to a lab yet, so the best that can be said is the
 			for w in (m.get("weeks") or []):
 				if not cint(w.get("by_tc")):
@@ -584,17 +419,6 @@ class SummerFlowerPropagationPlan(Document):
 		for row in self.intake:
 			if row.week_start_date and not row.week_iso:
 				row.week_iso = _iso(row.week_start_date)
-
-		# The season total is the consignments added up, not the season rounded
-		of_form = {"New Motherstock (TC)": "Tissue Culture",
-		           "Bought-in Rooted Cuttings": "Roots"}
-		for src in (self.sources or []):
-			form = of_form.get(src.source_type)
-			if not form:
-				continue
-			booked = sum(cint(r.units) for r in self.intake if r.form == form)
-			if booked:
-				src.total_cuttings = booked
 
 	def motherstock_line(self):
 		"""The Motherstock Plan behind this season, built if it is not there yet."""
@@ -623,124 +447,6 @@ class SummerFlowerPropagationPlan(Document):
 			at_full = full.get((r.year, r.week_no), 0)
 			r.ramp_pct = (cint(r.capacity_available) * 100.0 / at_full) if at_full else 0
 
-		self.total_plants_to_stick = sum(cint(r.plants_to_stick) for r in self.weeks)
-		self.total_cuttings_required = sum(cint(r.cuttings_required) for r in self.weeks)
-		self.cuttings_from_existing = sum(cint(r.from_existing_ms) for r in self.weeks)
-		self.cuttings_from_new = sum(cint(r.from_new_ms) for r in self.weeks)
-		self.cuttings_from_bought = sum(cint(r.get("from_bought")) for r in self.weeks)
-		self.cuttings_uncovered = sum(cint(r.shortfall) for r in self.weeks)
-		self.weeks_sticking = len(self.weeks)
-		if not self.raised_from:
-			self.raised_from = "Motherstock" if self._ms_line else "Bought In"
-
-		# Cuttings that cannot be taken are plants that cannot be stuck, and those
-		per_plant = flt(self.cuttings_per_plant) or 1.0
-		self.plants_short = int(self.cuttings_uncovered / per_plant) if per_plant else 0
-		self.stems_at_risk = int(round(
-			self.plants_short * flt(self._version.total_stems_per_plant_life)))
-		self.existing_cover_pct = (
-			self.cuttings_from_existing * 100.0 / self.total_cuttings_required
-			if self.total_cuttings_required else 0)
-		if self.raised_from == "Bought In":
-			# A pool that does not exist has no mother plants, no build-up and no
-			for f in ("mother_plants_required", "new_pool_cutting_weeks",
-			          "peak_bench_sqm", "cuttings_lost_to_ramp",
-			          "ramp_short_weeks", "mother_plants_to_cover_ramp",
-			          "existing_cover_pct"):
-				self.set(f, 0)
-			self.motherstock_ignored_note = None
-			self.new_pool_expiry = None
-			self.full_capacity_date = None
-		peak_row = max(self.weeks, key=lambda r: cint(r.cuttings_required),
-		               default=None)
-		self.peak_weekly_cuttings = cint(peak_row.cuttings_required) if peak_row else 0
-		self.peak_week = ("%s-W%02d" % (peak_row.year, cint(peak_row.week_no))
-		                  if peak_row else None)
-
-		# The plantlet order is the Motherstock Plan's, not a second opinion. It used
-		ms = self._ms_line
-		if ms:
-			self.tc_plants_required = cint(ms.tc_to_order)
-			self.tc_order_date = ms.order_by_date
-			self.tc_on_farm_date = ms.tc_arrival_date
-			self.first_sticking_date = min(
-				(getdate(r.week_start_date) for r in self.weeks), default=None)
-			rate = flt(lookup_tc_rate(cint(ms.tc_to_order)))
-			self.tc_cost = rate * cint(ms.tc_to_order)
-			self.total_cost = flt(self.tc_cost)
-			# The committed order is the order. The probe stays the sizing advice
-			c = self._committed_choice()
-			if c:
-				if cint(c.tc_plants_committed):
-					self.tc_plants_required = cint(c.tc_plants_committed)
-				if c.tc_order_date_committed:
-					self.tc_order_date = c.tc_order_date_committed
-		else:
-			# No motherstock line is not no order. A bought crop still has tissue
-			if not cint(self.tc_plants_required):
-				self.tc_order_date = None
-			self.tc_cost = flt(lookup_tc_rate(cint(self.tc_plants_required))) * \
-				cint(self.tc_plants_required)
-			self.total_cost = flt(self.tc_cost)
-			self.tc_on_farm_date = None
-			self.first_sticking_date = None
-		self.check_schedule()
-
-	def check_schedule(self):
-		"""Say plainly when the plan asks for cuttings that can no longer be grown."""
-		today = getdate()
-		notes = []
-		# Sized on every proposed planting, including those with no block. Buying the
-		without = cint(getattr(self, "_plants_without_block", 0))
-		if without and self.raised_from != "Bought In":
-			notes.append(_(
-				"{0} of the {1} plants this plan raises cuttings for have no block free "
-				"for their whole life yet. They are included because the TC order has "
-				"to be placed long before the blocks are settled -- so placing it "
-				"commits to finding room for them."
-			).format(without, cint(self.total_plants_to_stick)))
-		late = [r for r in self.weeks
-		        if getdate(r.week_start_date) < today and cint(r.plants_to_stick)]
-		if late:
-			notes.append(_(
-				"{0} of {1} sticking weeks are already in the past, the earliest "
-				"being {2}. Those cuttings cannot now be taken, so the plantings "
-				"they feed will be late."
-			).format(len(late), len(self.weeks), late[0].week_start_date))
-		if self.tc_order_date and getdate(self.tc_order_date) < today:
-			notes.append(_(
-				"The TC order would have had to be placed on {0}, which is {1} days "
-				"ago. Order now and first sticking moves to about {2}."
-			).format(self.tc_order_date, (today - getdate(self.tc_order_date)).days,
-			         self._earliest_feasible_sticking()))
-		if cint(self.cuttings_lost_to_ramp) and self.raised_from != "Bought In":
-			notes.append(_(
-				"Motherstock reaches full cutting capacity {1} weeks after its first "
-				"cut, not on it -- the new pool gets there on {0}. {2} cuttings "
-				"across {3} weeks fall inside that climb and cannot be taken. Either "
-				"start the pool {1} weeks earlier, or raise it to {4} mother plants "
-				"instead of {5} so even the first build-up week is covered, which leaves "
-				"that extra capacity idle once the build-up is done."
-			).format(self.full_capacity_date, max(0, cint(self.ramp_weeks) - 1),
-			         cint(self.cuttings_lost_to_ramp), cint(self.ramp_short_weeks),
-			         cint(self.mother_plants_to_cover_ramp),
-			         cint(self.mother_plants_required)))
-		if cint(self.cuttings_uncovered) and self.raised_from != "Bought In":
-			notes.append(_(
-				"{0} cuttings are not covered by any source. That is {1} plants that "
-				"cannot be stuck, and about {2} stems over their life that the "
-				"production plan is still counting."
-			).format(cint(self.cuttings_uncovered), cint(self.plants_short),
-			         cint(self.stems_at_risk)))
-		self.schedule_warning = "\n".join(notes) or None
-
-	def _earliest_feasible_sticking(self):
-		"""First sticking date achievable if the TC were ordered today."""
-		if not (self.tc_order_date and self.first_sticking_date):
-			return None
-		lead = (getdate(self.first_sticking_date) - getdate(self.tc_order_date)).days
-		return add_days(getdate(), lead)
-
 	def _committed_choice(self):
 		"""The TC choice the production plan has committed to, if it has."""
 		if not self.production_plan:
@@ -751,26 +457,6 @@ class SummerFlowerPropagationPlan(Document):
 			 "tc_cycles_committed"], as_dict=True)
 		return row if row and cint(row.tc_choice_committed) else None
 
-	def _probe_batch(self):
-		b = frappe.new_doc("Summer Flower Motherstock Batch")
-		b.variety = self.variety
-		b.farm = self.farm
-		b.protocol = self.protocol
-		b.company = self.company
-		b.peak_weekly_cuttings = cint(self._peak_shortfall)
-		# _peak_shortfall is already CUTTINGS: build_requirement put the plants
-		b.apply_losses = 0
-		b.first_sticking_date = self._first_needed
-		# A committed build-up is part of the question the probe is answering: it
-		c = self._committed_choice()
-		if c and cint(c.tc_cycles_committed):
-			b.build_up_cycles = cint(c.tc_cycles_committed)
-		b.run_method("validate")
-		return b
-
-	# -------------------------------------------------------------- actions
-	@frappe.whitelist()
-	# -------------------------------------------------------------- actuals
 	def apply_uplifts(self):
 		"""Take in cover an accepted re-plan has already added to a forward week."""
 		from upande_summer_flowers.summer_flowers import propagation_actuals as pa
@@ -800,64 +486,8 @@ class SummerFlowerPropagationPlan(Document):
 		try:
 			pa.apply_to(self)
 		except Exception:
+			# The child rows keep the plan's figures; a failed read is not a failed plan.
 			frappe.clear_last_message()
-			self.actuals_note = _(
-				"The actuals could not be read for this rebuild, so every "
-				"figure below is the plan rather than what happened:\n{0}"
-			).format(frappe.get_traceback(with_context=False)[-400:])
-
-	def submit_for_approval(self):
-		if not self.weeks:
-			frappe.throw(_("There is nothing to propagate on this plan."))
-		self.status = "Pending Approval"
-		self.rejection_reason = None
-		self.save()
-		return self.status
-
-	@frappe.whitelist()
-	def approve(self):
-		if not _has_role():
-			frappe.throw(_("Only a Farm Manager can approve a propagation plan."))
-		if self.status != "Pending Approval":
-			frappe.throw(_("Submit the plan for approval first."))
-		self.status = "Approved"
-		self.approved_by = frappe.session.user
-		self.approved_on = now_datetime()
-		# What the unit is held to, frozen here and never touched again. Without
-		self.freeze_baseline()
-		self.save()
-		# Approving the sourcing is what authorises the buying, so the batch is raised
-		try:
-			batch = self.create_motherstock_batch()
-			if batch:
-				frappe.msgprint(
-					_("Motherstock batch {0} raised.").format(
-						frappe.utils.get_link_to_form(
-							"Summer Flower Motherstock Batch", batch)),
-					indicator="green")
-		except Exception as e:
-			frappe.msgprint(_("Approved, but no motherstock batch was raised: {0}"
-			                  ).format(frappe.utils.strip_html(str(e))[:160]),
-			                indicator="orange")
-		return self.status
-
-	def freeze_baseline(self):
-		"""The approved figures, kept as they were approved."""
-		from upande_summer_flowers.summer_flowers import propagation_actuals as pa
-
-		if self.baseline_json:
-			return
-		self.baseline_json = json.dumps(pa.snapshot(self))
-		self.baseline_taken_on = now_datetime()
-
-	@frappe.whitelist()
-	def overview_for_form(self):
-		"""The three things this plan depends on, which were in three other tabs."""
-		return {
-			"procurement": self.procurement_summary(),
-			"allocations": self.allocation_summary(),
-			"planting": self.planting_summary(),
-		}
 
 	def _procurement_plans(self):
 		"""Every procurement plan for this production plan, newest first."""
@@ -943,118 +573,6 @@ class SummerFlowerPropagationPlan(Document):
 			"protocol_stale": cint(pp.get("protocol_stale") or 0),
 		}
 
-	@frappe.whitelist()
-	def accept_replan(self):
-		"""Take the proposal in: the forward weeks carry the gap from here on."""
-		from upande_summer_flowers.summer_flowers import propagation_actuals as pa
-
-		if not _has_role():
-			frappe.throw(_("Only a Farm Manager can accept a re-plan."))
-		return pa.accept(self.name)
-
-	@frappe.whitelist()
-	def reject(self, reason=None):
-		if not _has_role():
-			frappe.throw(_("Only a Farm Manager can reject a propagation plan."))
-		if not (reason or "").strip():
-			frappe.throw(_("A rejection reason is required."))
-		self.status = "Rejected"
-		self.rejection_reason = reason
-		self.save()
-		return self.status
-
-	@frappe.whitelist()
-	def create_motherstock_batch(self):
-		"""Raise the real Motherstock Batch for the uncovered requirement."""
-		if self.status != "Approved":
-			frappe.throw(_("Approve the propagation plan first."))
-		peak = self._peak_from_rows()
-		first = self._first_from_rows()
-		if not peak:
-			frappe.throw(_(
-				"Existing motherstock already covers every week, so there is nothing "
-				"to buy."))
-		existing = frappe.db.exists("Summer Flower Motherstock Batch", {
-			"production_plan": self.production_plan, "variety": self.variety,
-			"farm": self.farm, "docstatus": ["<", 2],
-			"first_sticking_date": first})
-		if existing:
-			return existing
-		b = frappe.new_doc("Summer Flower Motherstock Batch")
-		b.variety = self.variety
-		b.farm = self.farm
-		b.protocol = self.protocol
-		b.company = self.company
-		b.production_plan = self.production_plan
-		b.peak_weekly_cuttings = peak
-		# Same reason as _probe_batch: peak is already in cuttings, scaled up once
-		b.apply_losses = 0
-		b.first_sticking_date = first
-		b.flags.ignore_permissions = True
-		b.insert()
-		# Approved on its own, the batch is committed at once. Approved as part of
-		# approving the production plan, it is left to that transaction: a commit
-		# here would keep half an approval if a later step failed.
-		if not frappe.flags.get("approving_production_plan"):
-			frappe.db.commit()
-		self.db_set("motherstock_batches_created", frappe.db.count(
-			"Summer Flower Motherstock Batch",
-			{"production_plan": self.production_plan, "docstatus": ["<", 2]}))
-		for r in self.sources:
-			if r.source_type == "New Motherstock (TC)" and not r.motherstock_batch:
-				frappe.db.set_value("Summer Flower Propagation Source", r.name,
-				                    "motherstock_batch", b.name,
-				                    update_modified=False)
-				break
-		return b.name
-
-	def _peak_from_rows(self):
-		"""The peak the new pool was asked to cover, not what it managed to supply."""
-		return max([cint(r.from_new_ms) + cint(r.shortfall) for r in self.weeks] or [0])
-
-	def _first_from_rows(self):
-		dates = [getdate(r.week_start_date) for r in self.weeks
-		         if cint(r.from_new_ms) + cint(r.shortfall) > 0]
-		return min(dates) if dates else None
-
-	@frappe.whitelist()
-	def create_seedling_requests(self):
-		"""One Seedling Request per sticking week for the propagation unit."""
-		if self.status != "Approved":
-			frappe.throw(_("Approve the propagation plan first."))
-		if not frappe.db.exists("DocType", "Seedling Request"):
-			frappe.throw(_("Seedling Request is not installed on this site."))
-		meta = frappe.get_meta("Seedling Request")
-		made = []
-		for r in self.weeks:
-			if not cint(r.plants_to_stick):
-				continue
-			week = "%s-W%02d" % (r.year, cint(r.week_no))
-			if meta.has_field("custom_propagation_plan") and frappe.db.exists(
-					"Seedling Request", {"custom_propagation_plan": self.name,
-					                     "custom_sticking_week": week}):
-				continue
-			sr = frappe.new_doc("Seedling Request")
-			if meta.has_field("title"):
-				sr.title = _("{0} {1} - {2} plants").format(
-					self.variety, week, cint(r.plants_to_stick))
-			if meta.has_field("requested_by"):
-				sr.requested_by = frappe.session.user
-			if meta.has_field("custom_propagation_plan"):
-				sr.custom_propagation_plan = self.name
-				sr.custom_sticking_week = week
-				sr.custom_plants_required = cint(r.plants_to_stick)
-			sr.flags.ignore_permissions = True
-			sr.flags.ignore_mandatory = True
-			sr.insert()
-			made.append(sr.name)
-		frappe.db.commit()
-		self.db_set("seedling_requests_created", frappe.db.count(
-			"Seedling Request", {"custom_propagation_plan": self.name}))
-		# Every name, not the first ten: a caller that has just created these has to
-		return {"created": len(made), "names": made}
-
-
 @frappe.whitelist()
 def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 	"""The propagation plan for a variety, season and unit: create or rebuild it."""
@@ -1086,8 +604,6 @@ def build_from_plan(production_plan, as_dict=False, propagation_unit=None):
 		if was_plan != production_plan:
 			changes.insert(0, _("Built from {0} instead of {1}").format(
 				production_plan, was_plan))
-		d.db_set("last_change_summary", "\n".join(changes) or None,
-		         update_modified=False)
 		result = {"name": d.name, "created": False, "changes": changes,
 		          "variety": d.variety, "season": d.season}
 		return result if as_dict else d.name

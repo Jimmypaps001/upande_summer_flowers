@@ -168,11 +168,8 @@ def draft_propagation_plans(doc):
 	gone = []
 	for d in frappe.get_all("Summer Flower Propagation Plan",
 	                        filters={"production_plan": doc.name, "status": "Draft"},
-	                        fields=["name", "propagation_unit", "seedling_requests_created",
-	                                "motherstock_batches_created"]):
+	                        fields=["name", "propagation_unit"]):
 		if d.propagation_unit in wanted:
-			continue
-		if cint(d.seedling_requests_created) or cint(d.motherstock_batches_created):
 			continue
 		frappe.delete_doc("Summer Flower Propagation Plan", d.name, ignore_permissions=True, force=True)
 		gone.append(d.name)

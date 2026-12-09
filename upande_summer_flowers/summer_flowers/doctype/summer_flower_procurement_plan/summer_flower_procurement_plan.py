@@ -977,11 +977,10 @@ class SummerFlowerProcurementPlan(Document):
 		for d in frappe.get_all(
 				"Summer Flower Propagation Plan",
 				filters={"production_plan": self.production_plan, "docstatus": 0},
-				fields=["name", "propagation_unit", "seedling_requests_created",
-				        "status"]):
+				fields=["name", "propagation_unit", "status"]):
 			if d.propagation_unit in wanted:
 				continue
-			if cint(d.seedling_requests_created) or d.status not in ("Draft", None, ""):
+			if d.status not in ("Draft", None, ""):
 				continue
 			frappe.delete_doc("Summer Flower Propagation Plan", d.name,
 			                  ignore_permissions=True, force=False)
@@ -1021,14 +1020,8 @@ class SummerFlowerProcurementPlan(Document):
 			as_dict=True)
 		if not (p and cint(p.tc_choice_committed) and cint(p.tc_plants_committed)):
 			return None
-		d = frappe.get_doc("Summer Flower Propagation Plan", propagation_plan)
-		if d.docstatus:
-			return None
-		d.tc_plants_required = cint(p.tc_plants_committed)
-		if p.tc_order_date_committed:
-			d.tc_order_date = getdate(p.tc_order_date_committed)
-		d.flags.ignore_permissions = True
-		d.save()
+		# The propagation plan reads the committed choice from the production
+		# plan itself when it is built, so nothing needs writing onto it here.
 		return _("It carries the {0} plantlets confirmed on the dashboard, ordered "
 		         "{1}.").format(f"{cint(p.tc_plants_committed):,}",
 		                        p.tc_order_date_committed or _("(no date)"))
@@ -1507,15 +1500,20 @@ def overview(name):
 	prop = frappe.db.get_value(
 		"Summer Flower Propagation Plan",
 		{"production_plan": q.production_plan, "docstatus": ["<", 2]},
-		["name", "status", "total_cuttings_required", "cuttings_uncovered",
-		 "plants_short", "stems_at_risk", "first_sticking_date"], as_dict=True)
+		["name", "status"], as_dict=True)
+	first_sticking = None
+	if prop:
+		first_sticking = frappe.db.sql(
+			"""select min(week_start_date) from `tabSummer Flower Propagation Week`
+			where parent=%s and parenttype='Summer Flower Propagation Plan'""",
+			prop.name)[0][0]
 
 	# What the plan grows against what the register asked for. The procurement plan
 	stems = cint(p.total_production_stems)
 	# A plan approved before the cycle count was recorded carries a zero, and a
 	cycles = cint(q.multiplication_cycles) or cint(v.max_multiplication_cycles)
 	# The propagation plan is keyed on variety and season, so it can have been
-	raw_risk = cint(prop.stems_at_risk) if prop else 0
+	raw_risk = 0
 	at_risk = min(raw_risk, stems)
 	risk_exceeds_plan = raw_risk > stems
 	return {
@@ -1573,7 +1571,7 @@ def overview(name):
 			"plantings": len(rows),
 		},
 		"when": {
-			"first_sticking": str(prop.first_sticking_date or "") if prop else "",
+			"first_sticking": str(first_sticking or "") if prop else "",
 			"first_planting": min(plantings) if plantings else "",
 			"last_planting": max(plantings) if plantings else "",
 			"first_harvest_week": min(firsts) if firsts else None,

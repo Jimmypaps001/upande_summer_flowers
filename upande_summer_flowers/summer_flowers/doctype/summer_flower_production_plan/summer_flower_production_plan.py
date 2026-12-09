@@ -136,11 +136,10 @@ class SummerFlowerProductionPlan(Document):
 		                           pluck="name"):
 			frappe.db.savepoint("approve_hanging")
 			try:
-				d = frappe.get_doc("Summer Flower Propagation Plan", name)
-				d.flags.ignore_permissions = True
-				if d.status == "Draft":
-					d.submit_for_approval()
-				d.approve()
+				# A propagation plan has no approval of its own any more; it
+				# follows the production plan it was built from.
+				frappe.db.set_value("Summer Flower Propagation Plan", name,
+				                    "status", "Approved")
 				done.append(name)
 			except Exception as e:
 				frappe.db.rollback(save_point="approve_hanging")

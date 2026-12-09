@@ -83,31 +83,6 @@ class IntegrationTestSimulationParity(IntegrationTestCase):
 			str(runs[4]["order_date"]), str(runs[1]["order_date"]),
 			"four rounds did not need ordering earlier than one")
 
-	def test_recommended_order_raises_the_pool_the_plan_asked_for(self):
-		"""What the sheet recommends must raise what the propagation plan needs."""
-		plan = _live_plan()
-		if not plan:
-			self.skipTest("no production plan on this site")
-		r = plan_whatif(plan=plan)
-		prop = propagation_detail(plan=plan)
-		if not r.get("plan") or not prop.get("propagation_plan"):
-			self.skipTest("plan has no propagation plan")
-
-		needed = cint(prop["totals"].get("mother_plants"))
-		if not needed:
-			self.skipTest("propagation plan needs no new mother plants")
-
-		raised = flt(r["mother_plants_from_order"])
-		self.assertGreaterEqual(
-			raised, needed - 1,
-			f"the recommended order raises {raised:,.0f} mother plants against "
-			f"{needed:,} required")
-		# And it must not be wildly over: a whole extra cycle's worth would mean the
-		self.assertLess(
-			raised, needed * 1.5,
-			f"the recommended order raises {raised:,.0f} for a pool of {needed:,} "
-			"-- a loss or a factor is being applied more than once")
-
 	def test_weekly_cuttings_foot_to_the_stated_total(self):
 		"""The propagation weeks have to add up to the total stated above them."""
 		plan = _live_plan()

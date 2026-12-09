@@ -39,9 +39,6 @@ ALLOWED_ACTIONS = {
 	               "reject_targets", "record_cuttings", "end_cycle"),
 	"Summer Flower Budget": ("post_to_accounts",),
 	"Summer Flower Production Plan": ("regenerate",),
-	"Summer Flower Propagation Plan": ("submit_for_approval", "approve", "reject",
-	                                   "create_motherstock_batch",
-	                                   "create_seedling_requests"),
 }
 
 
@@ -555,12 +552,7 @@ def chain_status(variety=None, farm=None, demand=None, plan=None, season=None):
 			# Same reasoning as the chain: keyed on variety and season.
 			filters={"variety": plan["variety"],
 			         "season_start_year": season_year(plan.get("season_start_year"))},
-			fields=["name", "status", "total_cuttings_required",
-			        "peak_weekly_cuttings", "peak_week", "cuttings_from_existing",
-			        "existing_cover_pct", "mother_plants_required",
-			        "peak_bench_sqm", "tc_plants_required", "tc_order_date",
-			        "first_sticking_date", "total_cost", "schedule_warning",
-			        "motherstock_batches_created", "seedling_requests_created"],
+			fields=["name", "status"],
 			order_by="creation desc", limit=1)
 		prop = pr[0] if pr else None
 
@@ -795,16 +787,18 @@ def process_overview(variety=None, farm=None, plan=None, season=None):
 		                      filters={"variety": p.variety,
 		                               "season_start_year": season_year(p.season_start_year),
 		                               "status": ["!=", "Rejected"]},
-		                      fields=["name", "status", "total_cuttings_required",
-		                              "cuttings_uncovered", "plants_short",
-		                              "stems_at_risk", "tc_plants_required",
-		                              "tc_order_date", "tc_cost", "currency",
-		                              "mother_plants_required", "peak_bench_sqm",
-		                              "first_sticking_date", "full_capacity_date",
-		                              "ramp_weeks", "motherstock_batches_created",
-		                              "seedling_requests_created"],
+		                      fields=["name", "status"],
 		                      order_by="creation desc", limit=1)
 		pr = rows[0] if rows else None
+		if pr:
+			# What the plan asks for, read off its own weeks.
+			wk = frappe.get_all(
+				"Summer Flower Propagation Week",
+				filters={"parent": pr.name, "parenttype": "Summer Flower Propagation Plan"},
+				fields=["plants_to_stick", "cuttings_required", "shortfall"])
+			pr["total_plants"] = sum(cint(w.plants_to_stick) for w in wk)
+			pr["total_cuttings"] = sum(cint(w.cuttings_required) for w in wk)
+			pr["uncovered"] = sum(cint(w.shortfall) for w in wk)
 	if not pr:
 		# Only a crop this farm raises has a propagation plan, and the procurement
 		if proc and not cint(proc.propagates_here):
@@ -820,34 +814,12 @@ def process_overview(variety=None, farm=None, plan=None, season=None):
 			                 "yet. Nothing knows where the cuttings come from.")))
 	else:
 		stage("propagation", "Propagation plan", pr.name, pr.status,
-		      "{:,}".format(cint(pr.total_cuttings_required)) + _(" cuttings"),
-		      _("{0} mother plants on {1} m² of bench").format(
-			      cint(pr.mother_plants_required), flt(pr.peak_bench_sqm)),
+		      "{:,}".format(cint(pr.total_cuttings)) + _(" cuttings"),
+		      _("{0} plants to stick").format("{:,}".format(cint(pr.total_plants))),
 		      done=pr.status == "Approved",
-		      blocked=(_("{0} cuttings uncovered — {1} plants never stuck, about {2} "
-		                 "stems the plan still counts.").format(
-			                 "{:,}".format(cint(pr.cuttings_uncovered)),
-			                 "{:,}".format(cint(pr.plants_short)),
-			                 "{:,}".format(cint(pr.stems_at_risk)))
-		               if cint(pr.cuttings_uncovered) else None))
-
-		late = pr.tc_order_date and getdate(pr.tc_order_date) < today
-		stage("tc", "TC order", pr.name,
-		      _("overdue") if late else _("to place"),
-		      "{:,}".format(cint(pr.tc_plants_required)) + _(" TC plants"),
-		      _("order by {0}, {1} {2}").format(
-			      pr.tc_order_date, "{:,}".format(cint(pr.tc_cost)),
-			      pr.currency or ""),
-		      # A batch is raised from the propagation plan, which belongs to the crop
-		      done=bool(frappe.db.count("Summer Flower Motherstock Batch",
-		                                {"variety": p.variety,
-		                                 "docstatus": ["<", 2]})),
-		      blocked=(_("The order date {0} passed {1} days ago. This is the longest "
-		                 "lead time in the process — nothing downstream moves until it "
-		                 "is placed or the cuttings are bought in rooted.").format(
-			                 pr.tc_order_date,
-			                 (today - getdate(pr.tc_order_date)).days)
-		               if late else None))
+		      blocked=(_("{0} cuttings uncovered.").format(
+			                 "{:,}".format(cint(pr.uncovered)))
+		               if cint(pr.uncovered) else None))
 
 	# ── 5. motherstock on the bench
 	batches = frappe.get_all("Summer Flower Motherstock Batch",
@@ -1101,9 +1073,7 @@ def create_propagation_plan(plan):
 	frappe.db.commit()
 	row = frappe.db.get_value(
 		"Summer Flower Propagation Plan", outcome["name"],
-		["name", "status", "total_cuttings_required", "peak_weekly_cuttings",
-		 "mother_plants_required", "tc_plants_required", "peak_bench_sqm",
-		 "season", "last_change_summary"],
+		["name", "status", "season"],
 		as_dict=True)
 	# Created or updated, and what moved. There is one propagation plan per variety
 	row["created"] = outcome["created"]

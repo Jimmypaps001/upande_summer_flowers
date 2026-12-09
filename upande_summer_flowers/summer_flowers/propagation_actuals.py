@@ -1,8 +1,6 @@
 # Copyright (c) 2026, James Kiruga and contributors
 """What the propagation unit actually did, set against what it was asked to do."""
 
-import json
-
 import frappe
 
 from upande_summer_flowers.summer_flowers.planning import season_year
@@ -256,41 +254,12 @@ def match(doc, bundle):
 
 
 # ------------------------------------------------------------------ verdict
-def baseline_of(doc):
-	"""The approved plan, as it stood when it was approved."""
-	raw = doc.get("baseline_json")
-	if not raw:
-		return None
-	try:
-		b = json.loads(raw)
-	except Exception:
-		return None
-	return b if isinstance(b, dict) and b.get("weeks") else None
-
-
-def snapshot(doc):
-	"""The plan as it stands, in the shape baseline_of reads back."""
-	return {
-		"taken_on": str(frappe.utils.now_datetime()),
-		"plants": cint(doc.total_plants_to_stick),
-		"tc": cint(doc.tc_plants_required),
-		"weeks": [{"deliver_on": str(r.deliver_on), "plants": cint(r.plants_to_stick)}
-		          for r in doc.weeks if r.deliver_on],
-		"intake": [{"week": str(r.week_start_date), "form": r.form,
-		            "units": cint(r.units), "plants": cint(r.plants)}
-		           for r in doc.intake if r.week_start_date],
-	}
-
-
 def apply_to(doc):
-	"""Write the comparison onto the plan's own rows and sum it up."""
+	"""Write the comparison onto the plan's own child rows."""
 	version = (doc.protocol and
 	           frappe.get_cached_doc("Crop Protocol Version", doc.protocol))
 	bundle = collect(doc, version)
 	hits = match(doc, bundle)
-	base = baseline_of(doc)
-	base_weeks = {_d(w["deliver_on"]): cint(w["plants"])
-	              for w in (base or {}).get("weeks", []) if w.get("deliver_on")}
 	today = getdate(nowdate())
 	cutoff = reported_to(bundle, today)
 
@@ -298,7 +267,6 @@ def apply_to(doc):
 	shared = _share(doc.intake, hits["intake"],
 	                lambda r: (r.form, _d(r.week_start_date)),
 	                lambda r: cint(r.units))
-	tc_in = roots_in = 0
 	for r in doc.intake:
 		slot = hits["intake"].get((r.form, _d(r.week_start_date)))
 		mine = shared.get(id(r))
@@ -311,10 +279,6 @@ def apply_to(doc):
 			r.variance_units = r.actual_units - planned
 			r.state = ("Short" if r.actual_units < planned
 			           else "Over" if r.actual_units > planned else "Arrived")
-			if r.form == "Tissue Culture":
-				tc_in += r.actual_units
-			elif r.form == "Roots":
-				roots_in += r.actual_units
 		else:
 			r.actual_units = 0
 			r.actual_on = None
@@ -325,13 +289,10 @@ def apply_to(doc):
 
 	# ---- hand-overs to the farm
 	for r in doc.weeks:
-		r.baseline_plants = base_weeks.get(_d(r.deliver_on),
-		                                   cint(r.plants_to_stick)) \
-			if r.deliver_on else cint(r.plants_to_stick)
+		r.baseline_plants = cint(r.plants_to_stick)
 	# Two sticking weeks can hand over in the same week, so the same split
 	shared_w = _share(doc.weeks, hits["weeks"], lambda r: _d(r.deliver_on),
 	                  lambda r: cint(r.baseline_plants))
-	delivered = short = ahead = closed = 0
 	for r in doc.weeks:
 		when = _d(r.deliver_on)
 		slot = hits["weeks"].get(when) if when else None
@@ -352,32 +313,8 @@ def apply_to(doc):
 		           else "Missed" if is_closed
 		           else _unreported(when, cutoff, "To Come"))
 		r.variance_plants = (r.actual_plants - promised) if is_closed else 0
-		if is_closed:
-			closed += 1
-			delivered += r.actual_plants
-			short += max(0, promised - r.actual_plants)
-			ahead += max(0, r.actual_plants - promised)
 
 	hits["behind"] = [r.deliver_on for r in doc.weeks if r.state == "Not Reported"]
-	lost = sum(cint(a["plants"]) for a in hits["losses"])
-	counted = [a for a in bundle["rows"] if a["counted"]]
-
-	doc.actuals_recorded = len(counted)
-	doc.weeks_closed = closed
-	doc.reported_to = cutoff
-	doc.tc_received = tc_in
-	doc.roots_withdrawn = roots_in
-	doc.plants_to_farm = delivered
-	doc.plants_lost = lost
-	doc.delivered_short = short
-	doc.delivered_ahead = ahead
-	doc.carried_short = max(0, short - ahead)
-
-	# Survival as the unit actually achieved it, cohort by cohort.
-	doc.actual_survival_pct, doc.survival_basis = _survival(doc, version)
-
-	doc.actuals_note = _note(bundle, hits, base)
-	propose(doc, version)
 	return {"bundle": bundle, "hits": hits}
 
 
@@ -418,273 +355,7 @@ def _share(rows, slots, key_of, weight_of):
 	return out
 
 
-def _survival(doc, version):
-	"""What the unit got out of the material it was given, where both ends are in."""
-	per_root = _returns_per_plant(version)
-	feeds = {}
-	for r in doc.intake:
-		if not r.deliver_on:
-			continue
-		slot = feeds.setdefault(_d(r.deliver_on), {"in": 0, "whole": True})
-		if not cint(r.actual_units):
-			# Nothing reported for this consignment, so the cohort is not whole.
-			slot["whole"] = False
-			continue
-		slot["in"] += (int(cint(r.actual_units) * per_root)
-		               if r.form == "Roots" else cint(r.actual_units))
-
-	got = raised = 0
-	weeks = 0
-	for r in doc.weeks:
-		slot = feeds.get(_d(r.deliver_on)) if r.deliver_on else None
-		if not (slot and slot["whole"] and slot["in"] and cint(r.actual_plants)):
-			continue
-		got += cint(r.actual_plants)
-		raised += slot["in"]
-		weeks += 1
-
-	if not raised:
-		return 0, _(
-			"Not yet measurable. A week can only say what survived once every "
-			"consignment feeding it has been reported and the plants off it "
-			"have gone out -- and no week has both ends in yet.")
-	return (got * 100.0 / raised), _(
-		"{0} plants off {1} raised, over the {2} weeks whose consignments and "
-		"hand-overs are both fully reported."
-	).format("{:,}".format(got), "{:,}".format(raised), weeks)
-
-
-def _returns_per_plant(version):
-	from upande_summer_flowers.summer_flowers import crop_protocol as cp
-
-	if not version:
-		return 0.0
-	row = next((r for r in (cp.route_rows(version) or [])
-	            if (r.get("stage") or "") == "Roots"), None)
-	return flt(row and row.get("returns_per_plant") or 0)
-
-
-def _note(bundle, hits, base):
-	"""Where the figures came from, and what did not fit anywhere."""
-	lines = []
-	if bundle["ledger_events"]:
-		lines.append(_("Read from the stock ledger: {0}.").format(
-			", ".join(bundle["ledger_events"])))
-	if bundle["superseded_events"]:
-		lines.append(_(
-			"Typed records for {0} are kept but not counted, because the stock "
-			"ledger already carries that movement. Cancel the stock entry if "
-			"the typed figure is the right one."
-		).format(", ".join(bundle["superseded_events"])))
-	if not bundle["units"]:
-		lines.append(_(
-			"No warehouse is marked as a propagation unit, so nothing can be "
-			"read from the stock ledger and every figure here is typed in."))
-	if hits["loose"]:
-		lines.append(_(
-			"{0} records do not fall within {1} weeks of any planned week and "
-			"are not counted against one: {2}. Set 'Against Planned Week' on "
-			"them to say which week they answer."
-		).format(len(hits["loose"]), MATCH_WEEKS,
-		         ", ".join(sorted({a["voucher_no"] or a["date"]
-		                           for a in hits["loose"]}))[:200]))
-	if hits["losses"]:
-		lines.append(_("{0} plants recorded as lost: {1}.").format(
-			sum(cint(a["plants"]) for a in hits["losses"]),
-			"; ".join(sorted({(a["reason"] or _("no reason given")).strip()
-			                  for a in hits["losses"]}))[:200]))
-	cutoff = reported_to(bundle)
-	if not cutoff:
-		lines.append(_(
-			"Nothing has been recorded against this plan yet, so no week has "
-			"been judged. Weeks already in the past read as not reported "
-			"rather than as missed -- nobody has said either way."))
-	else:
-		behind = [r for r in (hits.get("behind") or [])]
-		lines.append(_("The unit has reported up to {0}.").format(cutoff))
-		if behind:
-			lines.append(_(
-				"{0} weeks sit between that and today with nothing recorded "
-				"for them. They are not counted as missed, but nothing says "
-				"they happened either."
-			).format(len(behind)))
-	if base:
-		lines.append(_("Measured against the plan as approved on {0}.").format(
-			str(base.get("taken_on"))[:10]))
-	elif any(a["counted"] for a in bundle["rows"]):
-		lines.append(_(
-			"This plan has not been approved, so there is no frozen baseline "
-			"and every week is judged against the plan as it stands now -- "
-			"which moves. Approve it to fix what the unit is held to."))
-	return "\n".join(lines) or None
-
-
 # ------------------------------------------------------------------ re-plan
-def propose(doc, version=None):
-	"""Offer the weeks that have not happened yet the shortfall the closed ones carry."""
-	short = cint(doc.get("carried_short"))
-	doc.replan_cover = 0
-	doc.replan_still_short = 0
-	if not short:
-		doc.replan_note = None
-		return None
-
-	today = getdate(nowdate())
-	band = _band(doc)
-	forward = [r for r in doc.weeks
-	           if r.deliver_on and _d(r.deliver_on) >= today]
-	have = _headroom(doc, version)
-	pool = cint(have["roots_plants"]) + cint(have["tc_plants"])
-
-	left, cover = short, []
-	for r in forward:
-		if left <= 0 or pool <= 0:
-			break
-		room = int(cint(r.baseline_plants or r.plants_to_stick) * band)
-		take = min(left, room, pool)
-		if take <= 0:
-			continue
-		cover.append({"week": str(r.deliver_on), "week_iso": _iso(r.deliver_on),
-		              "plants": take})
-		left -= take
-		pool -= take
-
-	taken = short - left
-	doc.replan_cover = taken
-	doc.replan_still_short = left
-	doc._replan_cover = cover
-	doc.replan_note = _replan_note(doc, short, taken, left, cover, have, band)
-	return {"short": short, "cover": cover, "covered": taken, "still_short": left,
-	        "headroom": have}
-
-
-def _band(doc):
-	"""The weekly tolerance the planting programme was solved to hold."""
-	pct = 0
-	if doc.production_plan:
-		pct = flt(frappe.db.get_value("Summer Flower Production Plan",
-		                              doc.production_plan,
-		                              "weekly_variance_band_pct"))
-	if not pct:
-		pct = flt(frappe.db.get_single_value(
-			"Summer Flower Settings", "weekly_variance_tolerance_pct"))
-	return (pct if pct > 0 else 10.0) / 100.0
-
-
-def _headroom(doc, version=None):
-	"""Material that could cover a gap, and is not already spoken for."""
-	version = version or (doc.protocol and
-	                      frappe.get_cached_doc("Crop Protocol Version", doc.protocol))
-	per_root = _returns_per_plant(version)
-	out = {"roots": 0, "roots_plants": 0, "tc_plants": 0, "why": []}
-
-	# Roots on the shelf, less what has already come off it this season.
-	try:
-		from upande_summer_flowers.summer_flowers import root_line as rl
-
-		plan = frappe.get_cached_doc("Summer Flower Production Plan",
-		                             doc.production_plan)
-		in_store = cint(rl.root_stock(plan).get("qty"))
-	except Exception:
-		frappe.clear_last_message()
-		in_store = 0
-	spare_roots = max(0, in_store - cint(doc.get("roots_withdrawn")))
-	if spare_roots and per_root:
-		out["roots"] = spare_roots
-		out["roots_plants"] = int(spare_roots * per_root)
-		out["why"].append(_("{0} roots still in store, worth {1} plants").format(
-			"{:,}".format(spare_roots), "{:,}".format(out["roots_plants"])))
-
-	# Plantlets already allocated to a lab over and above what the order needs.
-	over = _over_allocated(doc)
-	if over > 0:
-		out["tc_plants"] = over
-		out["why"].append(_(
-			"{0} TC plants allocated to labs beyond the {1} the order needs"
-		).format("{:,}".format(over), "{:,}".format(cint(doc.tc_plants_required))))
-	return out
-
-
-def _over_allocated(doc):
-	"""TC plants the labs are down for in excess of the committed order."""
-	if not doc.production_plan:
-		return 0
-	raw = frappe.db.get_value("Summer Flower Production Plan",
-	                          doc.production_plan, "tc_supplier_allocations")
-	if not raw:
-		return 0
-	try:
-		allocs = json.loads(raw) if isinstance(raw, str) else raw
-		total = sum(cint(a.get("tc")) for a in (allocs or []))
-	except Exception:
-		frappe.clear_last_message()
-		return 0
-	return max(0, total - cint(doc.tc_plants_required))
-
-
-def _replan_note(doc, short, taken, left, cover, have, band):
-	lines = [_(
-		"{0} plants are short across the {1} weeks that have closed. Those "
-		"weeks cannot be fixed, so the gap is offered to the weeks still to "
-		"come."
-	).format("{:,}".format(short), cint(doc.weeks_closed))]
-	if have["why"]:
-		lines.append(_("Cover available: {0}.").format("; ".join(have["why"])))
-	else:
-		lines.append(_(
-			"There is nothing to cover it with. No roots are left in store and "
-			"the labs are not down for more than the order needs, so the only "
-			"ways to close this are a further purchase or a smaller season."))
-	if cover:
-		lines.append("")
-		lines.append(_("Proposed, no week loaded past {0}% of what it was "
-		               "already due:").format(round(band * 100, 1)))
-		for c in cover[:12]:
-			lines.append("    %s   +%s" % (c["week_iso"],
-			                               "{:,}".format(c["plants"])))
-		if len(cover) > 12:
-			lines.append(_("    ... and {0} more weeks").format(len(cover) - 12))
-	if left:
-		lines.append("")
-		lines.append(_(
-			"{0} plants still cannot be placed. Either the forward weeks have "
-			"no room inside the band, or there is not the material to fill "
-			"them."
-		).format("{:,}".format(left)))
-	lines.append("")
-	lines.append(_("Nothing has moved. Accept the re-plan to take it in."))
-	return "\n".join(lines)
-
-
-@frappe.whitelist()
-def accept(propagation_plan):
-	"""Take the proposal in, as records the plan reads back like any other."""
-	doc = frappe.get_doc("Summer Flower Propagation Plan", propagation_plan)
-	result = propose(doc)
-	if not result or not result["cover"]:
-		frappe.throw(_("There is nothing to accept: no shortfall has been "
-		               "carried, or nothing can cover it."))
-
-	made = []
-	for c in result["cover"]:
-		a = frappe.new_doc("Summer Flower Propagation Actual")
-		a.propagation_plan = doc.name
-		a.event = UPLIFT
-		a.form = "Plants"
-		a.actual_date = nowdate()
-		a.against_week = c["week"]
-		a.plants = cint(c["plants"])
-		a.remarks = _("Covering {0} plants short across weeks that have closed."
-		              ).format("{:,}".format(result["short"]))
-		a.flags.ignore_permissions = True
-		a.insert()
-		a.submit()
-		made.append(a.name)
-
-	doc.reload()
-	doc.flags.ignore_permissions = True
-	doc.save()
-	return {"accepted": len(made), "plants": result["covered"], "names": made}
 
 
 def uplifts(doc):
