@@ -3198,7 +3198,23 @@ def motherstock_line(plan=None, variety=None, farm=None, tc=None,
 		}
 
 	out["saved"] = saved
+	out["ramp"], out["protocol_figures"] = _ramp_and_figures(out.get("protocol"))
 	return out
+
+
+def _ramp_and_figures(version):
+	"""The protocol's build-up ramp (25, 50, 75, 100 % of full cutting by week) and the figures behind the line."""
+	if not version or not frappe.db.exists("Crop Protocol Version", version):
+		return [], {}
+	from upande_summer_flowers.summer_flowers.lifecycle_sim import parse_ramp
+	v = frappe.get_cached_doc("Crop Protocol Version", version)
+	ramp = [{"week": i + 1, "pct": int(round(x * 100))} for i, x in enumerate(parse_ramp(v.ramp_profile, v.ramp_weeks))]
+	return ramp, {
+		"max_multiplications": cint(v.max_multiplication_cycles),
+		"establishment_weeks": cint(v.ms_establishment_weeks),
+		"cuttings_per_mother_per_week": flt(v.cuttings_per_plant_per_week),
+		"mother_life_weeks": cint(v.motherstock_life_weeks),
+	}
 
 
 @frappe.whitelist()

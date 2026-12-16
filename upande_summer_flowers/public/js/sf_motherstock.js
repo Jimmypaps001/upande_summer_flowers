@@ -1,0 +1,126 @@
+// The motherstock line for one production plan: TC -> multiplication cycles -> cuttings against demand.
+// window.sfMotherstock.load(el, plan) draws it from planning_api.motherstock_line.
+(function () {
+	const M = "upande_summer_flowers.summer_flowers.planning_api.motherstock_line";
+	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
+	const num = (n) => (n ? Number(n).toLocaleString() : "0");
+	const day = (d) => (d ? frappe.datetime.str_to_user(d) : "");
+
+	function isoWeek(d) {
+		const t = new Date(d + "T00:00:00");
+		t.setDate(t.getDate() + 4 - (t.getDay() || 7));
+		const y = t.getFullYear();
+		const w = Math.ceil(((t - new Date(y, 0, 1)) / 86400000 + 1) / 7);
+		return `${y}-W${String(w).padStart(2, "0")}`;
+	}
+
+	const CSS = `<style>
+		.sfms { font-size: 13px; }
+		.sfms h5 { margin: 18px 0 8px; font-weight: 600; }
+		.sfms .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+		.sfms .tile { border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; min-width: 150px; }
+		.sfms .tile b { display: block; font-size: 16px; }
+		.sfms .tile span { color: var(--text-muted); font-size: 12px; }
+		.sfms .bad { color: var(--red-600); }
+		.sfms .good { color: var(--green-600); }
+		.sfms .ramp { display: flex; gap: 6px; align-items: flex-end; height: 70px; }
+		.sfms .ramp div { width: 46px; background: var(--green-100); border-radius: 4px 4px 0 0; text-align: center; font-size: 11px; display: flex; flex-direction: column; justify-content: flex-end; }
+		.sfms .ramp-lbl { display: flex; gap: 6px; font-size: 11px; color: var(--text-muted); }
+		.sfms .ramp-lbl span { width: 46px; text-align: center; }
+		.sfms table { width: 100%; border-collapse: collapse; }
+		.sfms th, .sfms td { padding: 4px 8px; border-bottom: 1px solid var(--border-color); text-align: right; white-space: nowrap; }
+		.sfms th:first-child, .sfms td:first-child, .sfms td.txt, .sfms th.txt { text-align: left; }
+		.sfms td.txt { white-space: normal; }
+		.sfms .scroll { max-height: 420px; overflow: auto; border: 1px solid var(--border-color); border-radius: 8px; }
+		.sfms .scroll th { position: sticky; top: 0; background: var(--fg-color); }
+		.sfms tr.short td { background: var(--red-50); }
+		.sfms tr.event td.txt { font-weight: 600; }
+		.sfms .note { color: var(--text-muted); margin-top: 6px; }
+	</style>`;
+
+	function tiles(c, r) {
+		const f = r.protocol_figures || {};
+		const t = (v, l, cls) => `<div class="tile"><b class="${cls || ""}">${v}</b><span>${l}</span></div>`;
+		return `<div class="tiles">
+			${t(num(c.tc), __("TC plants to order"))}
+			${t(day(c.order_by), __("Order by"), c.order_late ? "bad" : "")}
+			${t(`${c.multiplications} ${__("of")} ${f.max_multiplications || "?"}`, __("Multiplication cycles"))}
+			${t(day(c.first_cut_date), __("First cut"))}
+			${t(num(c.peak_pool), __("Most mothers at once"))}
+			${t(`${c.weeks_met} ${__("of")} ${c.weeks}`, __("Demand weeks covered"), c.covers ? "good" : "bad")}
+			${c.shortfall ? t(num(c.shortfall), __("Cuttings short"), "bad") : ""}
+		</div>`;
+	}
+
+	function ramp(r) {
+		const rows = r.ramp || [];
+		if (!rows.length) return "";
+		const f = r.protocol_figures || {};
+		const bars = rows.map((x) => `<div style="height:${Math.max(12, x.pct * 0.7)}px">${x.pct}%</div>`).join("");
+		const lbl = rows.map((x) => `<span>${__("Week")} ${x.week}</span>`).join("");
+		return `<h5>${__("Build-up: how much a new mother cuts each week")}</h5>
+			<div class="ramp">${bars}</div><div class="ramp-lbl">${lbl}</div>
+			<div class="note">${__("After its first cut a mother gives this share of full cutting, reaching full at")} ${num(f.cuttings_per_mother_per_week)} ${__("cutting(s) per mother per week. Establishment before the first cut:")} ${f.establishment_weeks || 0} ${__("weeks. A mother lives")} ${f.mother_life_weeks || 0} ${__("weeks.")}</div>`;
+	}
+
+	function generations(c) {
+		const g = c.generations || [];
+		if (!g.length) return "";
+		const rows = g.map((x) => `<tr>
+			<td>${x.generation === 1 ? __("TC (generation 1)") : `${__("Cycle")} ${x.generation - 1} (${__("generation")} ${x.generation})`}</td>
+			<td>${num(x.mothers)}</td><td>${num(x.live)}</td>
+			<td>${day(x.stuck_date)}</td><td>${day(x.first_cut_date)}</td>
+			<td>${x.cutting_weeks}</td><td>${day(x.expiry_date)}</td></tr>`).join("");
+		return `<h5>${__("Multiplication cycles")}</h5>
+			<table><thead><tr><th>${__("Batch")}</th><th>${__("Mothers")}</th><th>${__("Still standing")}</th>
+			<th>${__("Stuck")}</th><th>${__("First cut")}</th><th>${__("Weeks cutting")}</th><th>${__("Ends")}</th></tr></thead>
+			<tbody>${rows}</tbody></table>
+			<div class="note">${__("Each cycle is cuttings taken from the standing mothers and stuck to make more mothers. They join the pool once established.")}</div>`;
+	}
+
+	function weeks(c) {
+		const w = c.weeks_table || [];
+		if (!w.length) return "";
+		const rows = w.map((x) => {
+			const cls = [x.shortfall ? "short" : "", x.event ? "event" : ""].join(" ");
+			return `<tr class="${cls}">
+				<td>${x.week_start ? isoWeek(x.week_start) : ""}</td>
+				<td class="txt">${esc(x.event)}</td>
+				<td>${num(x.mothers_standing)}</td><td>${num(x.cuttings_cut)}</td>
+				<td>${num(x.to_multiplication)}</td><td>${num(x.to_field)}</td>
+				<td>${num(x.demand)}</td><td class="${x.shortfall ? "bad" : ""}">${num(x.shortfall)}</td>
+				<td>${num(x.cuttings_spare)}</td></tr>`;
+		}).join("");
+		return `<h5>${__("Cutting week by week, against demand")}</h5>
+			<div class="scroll"><table><thead><tr><th>${__("Week")}</th><th class="txt">${__("What happens")}</th>
+			<th>${__("Mothers")}</th><th>${__("Cut")}</th><th>${__("To next cycle")}</th><th>${__("To the field")}</th>
+			<th>${__("Demand")}</th><th>${__("Short")}</th><th>${__("Spare")}</th></tr></thead>
+			<tbody>${rows}</tbody></table></div>
+			<div class="note">${__("Red rows are weeks the cuttings do not meet demand. Early weeks cut less because of the build-up above.")}</div>`;
+	}
+
+	function draw(el, r) {
+		const c = r && r.chosen;
+		if (!r || !r.plan) {
+			el.innerHTML = `<div class="text-muted">${__("No production plan to read.")}</div>`;
+			return;
+		}
+		if (r.propagates === false || !c) {
+			el.innerHTML = `<div class="text-muted">${__("This crop has no motherstock line: it is not raised from TC mothers, or its protocol is missing the figures to work one out.")}</div>`;
+			return;
+		}
+		const assumed = (r.assumed || []).map((a) => `<li>${esc(a)}</li>`).join("");
+		el.innerHTML = `${CSS}<div class="sfms">${tiles(c, r)}${ramp(r)}${generations(c)}${weeks(c)}
+			${assumed ? `<h5>${__("Assumed")}</h5><ul class="note">${assumed}</ul>` : ""}</div>`;
+	}
+
+	window.sfMotherstock = {
+		load(el, plan) {
+			el.innerHTML = `<div class="text-muted">${__("Working out the motherstock line…")}</div>`;
+			frappe.call({ method: M, args: { plan }, type: "GET" })
+				.then((res) => draw(el, res.message))
+				.catch(() => { el.innerHTML = `<div class="text-muted">${__("Could not work out the motherstock line.")}</div>`; });
+		},
+		draw,
+	};
+})();

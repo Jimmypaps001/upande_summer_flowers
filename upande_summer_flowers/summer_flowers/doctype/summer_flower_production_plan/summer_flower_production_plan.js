@@ -17,6 +17,7 @@ frappe.ui.form.on("Summer Flower Production Plan", {
 
 		render_overview(frm);
 		render_propagation(frm);
+		render_motherstock(frm);
 		render_procurement(frm);
 		render_sheet(frm);
 		draw_calendar(frm);
@@ -188,6 +189,15 @@ function render_procurement(frm) {
 		window.sfProcurement.load(field.$wrapper[0], frm.doc.name, null, {
 			editable: frm.doc.docstatus === 0,
 		});
+	});
+}
+
+// TC to motherstock: the multiplication cycles, the build-up ramp and the cuts against demand.
+function render_motherstock(frm) {
+	const field = frm.get_field("motherstock_html");
+	if (!field) return;
+	frappe.require("/assets/upande_summer_flowers/js/sf_motherstock.js", () => {
+		window.sfMotherstock.load(field.$wrapper[0], frm.doc.name);
 	});
 }
 
