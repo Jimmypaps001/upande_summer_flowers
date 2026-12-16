@@ -36,6 +36,10 @@
 		.sfms tr.short td { background: var(--red-50); }
 		.sfms tr.event td.txt { font-weight: 600; }
 		.sfms .note { color: var(--text-muted); margin-top: 6px; }
+		.sfms table.opts tr { cursor: pointer; }
+		.sfms table.opts tr:hover td { background: var(--subtle-fg); }
+		.sfms table.opts tr.on td { background: var(--green-50); font-weight: 600; }
+		.sfms .delta { font-size: 12px; color: var(--text-muted); }
 	</style>`;
 
 	function tiles(c, r) {
@@ -68,11 +72,11 @@
 		if (!g.length) return "";
 		const rows = g.map((x) => `<tr>
 			<td>${x.generation === 1 ? __("TC (generation 1)") : `${__("Cycle")} ${x.generation - 1} (${__("generation")} ${x.generation})`}</td>
-			<td>${num(x.mothers)}</td><td>${num(x.live)}</td>
+			<td>${num(x.mothers)}</td>
 			<td>${day(x.stuck_date)}</td><td>${day(x.first_cut_date)}</td>
 			<td>${x.cutting_weeks}</td><td>${day(x.expiry_date)}</td></tr>`).join("");
 		return `<h5>${__("Multiplication cycles")}</h5>
-			<table><thead><tr><th>${__("Batch")}</th><th>${__("Mothers")}</th><th>${__("Still standing")}</th>
+			<table><thead><tr><th>${__("Batch")}</th><th>${__("Mothers")}</th>
 			<th>${__("Stuck")}</th><th>${__("First cut")}</th><th>${__("Weeks cutting")}</th><th>${__("Ends")}</th></tr></thead>
 			<tbody>${rows}</tbody></table>
 			<div class="note">${__("Each cycle takes a cutting from every standing mother and roots it, so the pool doubles: multiply once and you buy half the TC, twice and you buy a quarter. A round is cut just early enough to establish by the week demand needs it, and only as big as that demand. Everything raised from the first motherstock ends with it, one motherstock life after its first cut.")}</div>`;
@@ -99,6 +103,34 @@
 			<div class="note">${__("Red rows are weeks the cuttings do not meet demand. Early weeks cut less because of the build-up above. Cuttings sent to the field root and then harden before planting; cuttings sent back to multiply do not harden.")}</div>`;
 	}
 
+	// Every cycle count side by side, so switching 0 -> 1 -> 2 shows what it does to
+	// the TC bought, the order date, the time to a full pool and the demand covered.
+	function options(r, c) {
+		const opts = r.options || [];
+		if (!opts.length) return "";
+		const base = opts[0];
+		const wk = (a, b) => Math.round((frappe.datetime.str_to_obj(b) - frappe.datetime.str_to_obj(a)) / 6048e5);
+		const rows = opts.map((o) => {
+			const on = o.cycles === c.multiplications ? "on" : "";
+			const earlier = o.cycles && base.order_by ? wk(o.order_by, base.order_by) : 0;
+			const saved = o.cycles ? base.buy - o.buy : 0;
+			return `<tr class="${on}" data-cycles="${o.cycles}">
+				<td>${o.cycles === 0 ? __("0 (buy it all)") : o.cycles}${o.cycles === (r.peak || {}).suggested ? " ★" : ""}</td>
+				<td>${num(o.buy)}${saved ? `<div class="delta">${num(saved)} ${__("fewer")}</div>` : ""}</td>
+				<td>${day(o.order_by)}${earlier ? `<div class="delta">${earlier} ${__("wk earlier")}</div>` : ""}</td>
+				<td>${o.weeks_to_full_pool}</td>
+				<td>${day(o.first_cut)}</td>
+				<td>${num(o.pool)}</td>
+				<td class="${o.covers_season ? "good" : "bad"}">${o.weeks_met} ${__("of")} ${(r.need || {}).weeks || c.weeks}</td>
+				<td class="${o.shortfall ? "bad" : ""}">${num(o.shortfall)}</td></tr>`;
+		}).join("");
+		return `<h5>${__("Multiply how many times? Click a row to see its line")}</h5>
+			<table class="opts"><thead><tr><th>${__("Cycles")}</th><th>${__("TC to buy")}</th><th>${__("Order by")}</th>
+			<th>${__("Weeks from TC to full pool")}</th><th>${__("First cut")}</th><th>${__("Most mothers")}</th>
+			<th>${__("Demand weeks covered")}</th><th>${__("Cuttings short")}</th></tr></thead><tbody>${rows}</tbody></table>
+			<div class="note">${__("Each cycle halves the TC but adds a round of rooting and establishment, so the order goes in earlier. ★ = the protocol's cycles.")}</div>`;
+	}
+
 	function draw(el, r) {
 		const c = r && r.chosen;
 		if (!r || !r.plan) {
@@ -110,14 +142,19 @@
 			return;
 		}
 		const assumed = (r.assumed || []).map((a) => `<li>${esc(a)}</li>`).join("");
-		el.innerHTML = `${CSS}<div class="sfms">${tiles(c, r)}${ramp(r)}${generations(c)}${weeks(c)}
+		el.innerHTML = `${CSS}<div class="sfms">${options(r, c)}<h5>${__("The line at")} ${c.multiplications} ${__("cycle(s)")}</h5>${tiles(c, r)}${ramp(r)}${generations(c)}${weeks(c)}
 			${assumed ? `<h5>${__("Assumed")}</h5><ul class="note">${assumed}</ul>` : ""}</div>`;
+		el.querySelectorAll("table.opts tr[data-cycles]").forEach((tr) => {
+			tr.addEventListener("click", () => window.sfMotherstock.load(el, r.plan, Number(tr.dataset.cycles)));
+		});
 	}
 
 	window.sfMotherstock = {
-		load(el, plan) {
+		load(el, plan, cycles) {
 			el.innerHTML = `<div class="text-muted">${__("Working out the motherstock line…")}</div>`;
-			frappe.call({ method: M, args: { plan }, type: "GET" })
+			const args = { plan };
+			if (cycles !== undefined && cycles !== null) args.multiplications = cycles;
+			frappe.call({ method: M, args, type: "GET" })
 				.then((res) => draw(el, res.message))
 				.catch(() => { el.innerHTML = `<div class="text-muted">${__("Could not work out the motherstock line.")}</div>`; });
 		},
