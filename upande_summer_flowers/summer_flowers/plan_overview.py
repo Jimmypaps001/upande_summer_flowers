@@ -122,7 +122,7 @@ def _picks(doc):
 
 
 @frappe.whitelist()
-def plan_overview(plan, with_cutting=True, multiplications=None):
+def plan_overview(plan, with_cutting=True, multiplications=None, tc=None):
 	doc = frappe.get_doc("Summer Flower Production Plan", plan)
 	frappe.has_permission("Summer Flower Production Plan", "read", doc, throw=True)
 	out = {"plan": doc.name, "variety": doc.variety, "farm": doc.farm,
@@ -336,11 +336,11 @@ def plan_overview(plan, with_cutting=True, multiplications=None):
 
 	# The share of what is planted that stands once it has established.
 	out["establishment"] = establishment(v)
-	out["motherstock"] = _cutting_plan(doc, multiplications) if pooled and cint(with_cutting) else None
+	out["motherstock"] = _cutting_plan(doc, multiplications, tc) if pooled and cint(with_cutting) else None
 	return out
 
 
-def _cutting_plan(doc, multiplications=None):
+def _cutting_plan(doc, multiplications=None, tc=None):
 	"""For a crop cut from its own mothers: week by week, what to cut and where it goes.
 
 	Worked out fresh from the motherstock line, on the TC quantity its
@@ -350,13 +350,26 @@ def _cutting_plan(doc, multiplications=None):
 	from upande_summer_flowers.summer_flowers import propagation_solver as ps
 
 	ms = "Summer Flower Motherstock Plan"
-	trying = multiplications not in (None, "")
+	trying = multiplications not in (None, "") or cint(tc) > 0
+	derived = None
 	try:
 		name = frappe.db.get_value(ms, {"production_plan": doc.name}, "name")
 		m = frappe.get_doc(ms, name) if name else frappe.new_doc(ms)
 		agreed = cint(m.multiplications) if name else None
+		agreed_tc = cint(m.tc_to_order) if name else None
 		m.production_plan = doc.name
-		if trying:
+		if cint(tc) > 0:
+			# A TC figure typed in: buy that many, and multiply as often as it
+			# takes to still reach the peak (line 1's stretch of the season).
+			m.tc_to_order = cint(tc)
+			if multiplications in (None, ""):
+				wins = ps.line_windows(doc)
+				with ps.in_window(doc, wins[0] if len(wins) > 1 else None):
+					derived = ps.multiplications_for_tc(doc, cint(tc))
+				multiplications = cint(derived["needed"]) if derived else None
+			if multiplications not in (None, ""):
+				m.multiplications = cint(multiplications)
+		elif trying:
 			m.multiplications = cint(multiplications)
 			m.tc_to_order = 0
 		m.rebuild()
@@ -418,6 +431,8 @@ def _cutting_plan(doc, multiplications=None):
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),
 	        "agreed_multiplications": agreed, "trying": trying,
+	        "agreed_tc": agreed_tc, "typed_tc": cint(tc) or None,
+	        "beyond_protocol": bool(derived and derived.get("beyond_protocol")),
 	        "lines": [{"line": cint(l.line_no), "from": l.from_week, "to": l.to_week,
 	                   "tc": cint(l.tc_to_order), "multiplications": cint(l.multiplications),
 	                   "order_by": _week_label(l.order_by_date) if l.order_by_date else None,

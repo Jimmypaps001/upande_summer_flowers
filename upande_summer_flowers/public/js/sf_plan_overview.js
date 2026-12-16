@@ -473,12 +473,16 @@
 			opts.push(`<option value="${c}"${c === m.multiplications ? " selected" : ""}>${c === 0 ? "0 — buy it all" : c}${tag}</option>`);
 		}
 		const agreed = m.agreed_multiplications;
-		const differs = agreed == null || (m.trying && m.multiplications !== agreed);
-		return `<div class="sfo-cycles" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px">`
+		const differs = agreed == null
+			|| (m.trying && (m.multiplications !== agreed || m.tc !== m.agreed_tc));
+		const agreedTxt = agreed == null ? "not set yet" : `${num(m.agreed_tc)} TC × ${agreed}`;
+		return `<div class="sfo-cycles" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px">`
+			+ `<label style="margin:0">TC to buy <input type="number" min="1" step="1" class="sfo-in" data-tc value="${m.tc || ""}" style="width:110px"></label>`
 			+ `<label style="margin:0">Multiply <select class="sfo-in" data-cycles style="width:auto">${opts.join("")}</select> times</label>`
 			+ (differs
-				? `<button class="sfo-btn" data-cycles-agree>Use ${m.multiplications}</button>`
-				  + `<span class="sfo-empty" style="padding:0">Showing ${m.multiplications}; the agreed line is ${agreed == null ? "not set yet" : agreed}. Not saved until you press Use.</span>`
+				? `<button class="sfo-btn" data-cycles-agree>Use ${num(m.tc)} TC × ${m.multiplications}</button>`
+				  + `<span class="sfo-empty" style="padding:0">Showing ${num(m.tc)} TC × ${m.multiplications}; the agreed line is ${agreedTxt}. Not saved until you press Use.`
+				  + `${m.beyond_protocol ? ` <b style="color:#c0392b">That many TC needs more multiplications than the protocol allows (${m.max_cycles}).</b>` : ""}</span>`
 				: `<span class="sfo-empty" style="padding:0">Each time halves the TC but adds a round of rooting and establishment. Up to ${m.max_cycles} on this protocol.</span>`)
 			+ `</div>`;
 	}
@@ -494,16 +498,26 @@
 			go(METHOD, { plan: d.plan, multiplications: sel.value })
 				.then((next) => render(el, keep(next)), () => { sel.disabled = false; });
 		});
+		// A TC figure typed in: the line is worked out for that many, multiplied
+		// as often as it takes to reach the peak.
+		const tcIn = el.querySelector("[data-tc]");
+		if (tcIn) tcIn.addEventListener("change", () => {
+			const v = parseInt(tcIn.value, 10);
+			if (!(v > 0)) return;
+			tcIn.disabled = sel.disabled = true;
+			go(METHOD, { plan: d.plan, tc: v })
+				.then((next) => render(el, keep(next)), () => { tcIn.disabled = sel.disabled = false; });
+		});
 		const btn = el.querySelector("[data-cycles-agree]");
 		if (btn) btn.addEventListener("click", () => {
 			btn.disabled = true;
 			const n = d.motherstock.multiplications;
 			go("upande_summer_flowers.summer_flowers.operations_api.agree_motherstock_line",
-				{ plan: d.plan, multiplications: n })
+				{ plan: d.plan, multiplications: n, tc: d.motherstock.tc })
 				.then(() => go(METHOD, { plan: d.plan }))
 				.then((next) => {
 					render(el, keep(next));
-					if (window.frappe && frappe.show_alert) frappe.show_alert({ message: `Line agreed at ${n} multiplication(s)`, indicator: "green" });
+					if (window.frappe && frappe.show_alert) frappe.show_alert({ message: `Line agreed: ${num(d.motherstock.tc)} TC × ${n}`, indicator: "green" });
 					if (d._onChanged) d._onChanged({});
 				}, (e) => {
 					btn.disabled = false;
