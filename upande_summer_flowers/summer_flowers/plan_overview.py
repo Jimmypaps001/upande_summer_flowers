@@ -365,19 +365,33 @@ def _cutting_plan(doc, multiplications=None):
 		frappe.log_error(frappe.get_traceback(), "Plan overview cutting plan %s" % doc.name)
 		return None
 	rows = []
+	# Every week of the line is shown: a mother keeps cutting for its whole life
+	# whether or not the field wants the cuttings. Generation 1 is the TC; each
+	# later generation is a multiplication round, M1, M2 ...
+	def label(g):
+		g = (g or "").strip()
+		n = cint(g[1:]) if g[:1] == "G" else 0
+		return "TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g)
+
+	prev_gens, prev_mothers = [], 0
 	for r in m.get("schedule") or []:
 		field, mult = cint(r.to_field), cint(r.to_multiplication)
 		mothers, cut = cint(r.mothers_standing), cint(r.cuttings_cut)
-		# Build-up weeks are kept even when nothing is sent, so the ramp shows.
-		building = mothers and cut and cut < mothers
-		if not (field or mult or cint(r.demand) or cint(r.mothers_removed) or building):
+		gens = [g.strip() for g in (r.generations_live or "").split(",") if g.strip()]
+		if not (mothers or field or mult or cint(r.demand)):
+			prev_gens, prev_mothers = gens, mothers
 			continue
+		new = [label(g) for g in gens if g not in prev_gens]
+		joined = mothers - prev_mothers if new and mothers > prev_mothers else 0
 		rows.append({"week": _week_label(r.week_start), "mothers": mothers,
+		             "standing": " + ".join(label(g) for g in gens),
+		             "joins": (", ".join(new) if joined else ""), "joined": joined,
 		             "to_field": field, "to_multiplication": mult, "cut": cut,
 		             "full_pct": round(100.0 * cut / mothers) if mothers else 0,
 		             "spare": cint(r.cuttings_spare),
 		             "needed": cint(r.demand), "short": cint(r.shortfall),
 		             "removed": cint(r.mothers_removed)})
+		prev_gens, prev_mothers = gens, mothers
 	v = frappe.get_cached_doc("Crop Protocol Version", doc.protocol)
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),

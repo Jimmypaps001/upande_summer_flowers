@@ -426,16 +426,19 @@
 		const blank = (v) => (v ? num(v) : "");
 		const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
 		const pct = (r) => (r.cut && r.full_pct < 100 ? ` <small style="color:#8a6d00">${r.full_pct}%</small>` : "");
-		h += table(`<th>Week</th><th class="r">Mother plants</th><th class="r">Cut</th><th class="r">To the field</th>`
-			+ `<th class="r">Back to multiplication</th><th class="r">Spare</th><th class="r">Field needs</th><th class="r">Short</th>`,
-			rows.map((r) => `<td>${esc(r.week)}</td><td class="r">${blank(r.mothers)}</td><td class="r"><b>${blank(r.cut)}</b>${pct(r)}</td>`
-				+ `<td class="r">${blank(r.to_field)}</td><td class="r">${blank(r.to_multiplication)}</td><td class="r">${blank(r.spare)}</td>`
+		const joins = (r) => (r.joined ? `<b style="color:#1e7e34">${esc(r.joins)} joins +${num(r.joined)}</b>` : "");
+		const mark = (r) => (r.joined ? ' style="background:#eefbf3"' : (r.to_multiplication ? ' style="background:#f3f0ff"' : ""));
+		h += table(`<th>Week</th><th>Mothers standing</th><th class="r">Mother plants</th><th>Joins</th><th class="r">Cut</th>`
+			+ `<th class="r">To the field</th><th class="r">Back to multiplication</th><th class="r">Spare</th><th class="r">Field needs</th><th class="r">Short</th>`,
+			rows.map((r) => `<td${mark(r)}>${esc(r.week)}</td><td>${esc(r.standing || "")}</td><td class="r">${blank(r.mothers)}</td><td>${joins(r)}</td>`
+				+ `<td class="r"><b>${blank(r.cut)}</b>${pct(r)}</td>`
+				+ `<td class="r">${blank(r.to_field)}</td><td class="r"${r.to_multiplication ? ' style="color:#5b3cc4;font-weight:600"' : ""}>${blank(r.to_multiplication)}</td><td class="r">${blank(r.spare)}</td>`
 				+ `<td class="r">${blank(r.needed)}</td><td class="r"${r.short ? ' style="color:#c0392b"' : ""}>${blank(r.short)}</td>`),
 			{ limit: yr ? 0 : 20,
-			  foot: `<td>Total</td><td></td><td class="r">${num(sum("cut"))}</td><td class="r">${num(sum("to_field"))}</td>`
-				+ `<td class="r">${num(sum("to_multiplication"))}</td><td></td><td class="r">${num(sum("needed"))}</td>`
+			  foot: `<td>Total</td><td></td><td></td><td class="r">${num(sum("joined"))}</td><td class="r">${num(sum("cut"))}</td><td class="r">${num(sum("to_field"))}</td>`
+				+ `<td class="r">${num(sum("to_multiplication"))}</td><td class="r">${num(sum("spare"))}</td><td class="r">${num(sum("needed"))}</td>`
 				+ `<td class="r">${blank(sum("short"))}</td>` });
-		h += `<div class="sfo-empty" style="padding:4px 0">A % after Cut is a mother still building up (build-up ${esc((m.ramp || "").split(",").map((x) => x.trim() + "%").join(", "))} over the first weeks); it reaches full cutting after the build-up weeks.</div>`;
+		h += `<div class="sfo-empty" style="padding:4px 0">Every week the mothers stand is listed: they cut for 52 weeks from the first cut, needed or not. TC is the first motherstock; M1, M2 … are the multiplication rounds (purple: cuttings sent back to multiply; green: the week a round joins). A % after Cut is mothers still building up (${esc((m.ramp || "").split(",").map((x) => x.trim() + "%").join(", "))}).</div>`;
 		return h;
 	}
 
