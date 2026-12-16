@@ -1864,7 +1864,23 @@ def propagation_overview(production_plan):
 		"tc": None, "roots": None, "multiply": [], "farm_weeks": [],
 		"plants_total": 0, "first_planting": None, "last_planting": None,
 	}
-	out.update(_ms_overview(ms) if ms else _bought_overview(plan))
+	# A crop cut from its own mothers reads its line even before one is agreed
+	# (worked out, not saved), and always on today's plan, so this card and the
+	# plan's own motherstock table never disagree.
+	line = None
+	try:
+		line = (frappe.get_doc("Summer Flower Motherstock Plan", ms) if ms
+		        else frappe.new_doc("Summer Flower Motherstock Plan"))
+		line.production_plan = plan.name
+		line.rebuild()
+	except Exception:
+		frappe.clear_last_message()
+		line = None
+	if line and line.get("schedule"):
+		out["kind"] = "motherstock"
+		out.update(_ms_overview(line))
+	else:
+		out.update(_ms_overview(ms) if ms else _bought_overview(plan))
 
 	for b in plan.plan_blocks:
 		if not cint(b.is_new_planting) or not b.get("planting_date"):
@@ -1881,8 +1897,13 @@ def propagation_overview(production_plan):
 
 
 def _ms_overview(ms_name):
-	"""Dates and quantities off an agreed motherstock line."""
-	d = frappe.get_doc("Summer Flower Motherstock Plan", ms_name)
+	"""Dates and quantities off a motherstock line (a name or the line itself)."""
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import (
+		field_cutting_weeks,
+	)
+
+	d = ms_name if not isinstance(ms_name, str) else frappe.get_doc("Summer Flower Motherstock Plan", ms_name)
+	fw = field_cutting_weeks(frappe.get_cached_doc("Crop Protocol Version", d.protocol)) if d.get("protocol") else 0
 	mult = []
 	for g in d.get("generation_table") or []:
 		if cint(g.generation) <= 1:
@@ -1895,11 +1916,23 @@ def _ms_overview(ms_name):
 			"lands_iso": iso(g.first_cut_date),
 			"plants": cint(g.mothers),
 		})
-	farm_weeks = [{
-		"week": str(w.week_start), "week_iso": iso(w.week_start),
-		"to_farm": cint(w.to_field), "needed": cint(w.demand),
-		"short": cint(w.shortfall),
-	} for w in (d.get("schedule") or []) if cint(w.to_field) or cint(w.demand)]
+	# Cut in one week, planted after rooting and hardening: the farm's week is
+	# the planting week, and the week to cut is said beside it.
+	per_week = flt(frappe.get_cached_doc("Crop Protocol Version", d.protocol).cuttings_per_plant_per_week or 1.0) if d.get("protocol") else 1.0
+	farm_weeks = []
+	for w in d.get("schedule") or []:
+		field, back, need = cint(w.to_field), cint(w.to_multiplication), cint(w.demand)
+		if not (field or back or need):
+			continue
+		out = add_days(getdate(w.week_start), 7 * fw) if (field or need) else None
+		full = cint(w.mothers_standing) * per_week
+		farm_weeks.append({
+			"week": str(out or ""), "week_iso": iso(out) if out else "",
+			"cut_week": str(w.week_start), "cut_week_iso": iso(w.week_start),
+			"to_multiplication": back,
+			"ramp_pct": round(100.0 * cint(w.cuttings_cut) / full) if full else 0,
+			"to_farm": field, "needed": need, "short": cint(w.shortfall),
+		})
 	return {
 		"motherstock_plan": d.name,
 		"tc": {"qty": cint(d.tc_to_order), "order": str(d.order_by_date or ""),

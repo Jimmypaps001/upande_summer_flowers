@@ -3289,6 +3289,24 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
 
     const rows = o.farm_weeks || [];
     const hasSplit = rows.some((r) => r.from_tc != null);
+    // A motherstock line: every week the mothers are cut, for multiplication
+    // or for the farm, and the week those farm cuttings are planted.
+    if (rows.some((r) => r.cut_week_iso)) {
+      body.innerHTML =
+        `<table class="pl-t"><thead><tr><th>Cut in week</th><th class="n">Of full</th>` +
+        `<th class="n">For multiplication</th><th class="n">For the farm</th>` +
+        `<th>Planted in week</th><th class="n">Needed</th><th class="n">Short</th>` +
+        `</tr></thead><tbody>` +
+        rows.map((r) => `<tr${r.short ? ' class="ls-arrive"' : ""}>` +
+          `<td>${esc(r.cut_week_iso)}</td>` +
+          `<td class="n text-muted">${r.ramp_pct && r.ramp_pct < 100 ? r.ramp_pct + "%" : ""}</td>` +
+          `<td class="n"${r.to_multiplication ? ' style="color:#5b3cc4;font-weight:600"' : ""}>${r.to_multiplication ? num(r.to_multiplication) : ""}</td>` +
+          `<td class="n">${r.to_farm ? num(r.to_farm) : ""}</td>` +
+          `<td>${esc(r.week_iso || "")}</td>` +
+          `<td class="n">${r.needed ? num(r.needed) : ""}</td>` +
+          `<td class="n"${r.short ? ' style="color:var(--critical)"' : ""}>${r.short ? num(r.short) : ""}</td></tr>`).join("") +
+        `</tbody></table>`;
+    } else
     body.innerHTML = !rows.length ? "" :
       `<table class="pl-t"><thead><tr><th>Week</th><th>ISO</th>` +
       `<th class="n">To farm</th>` +

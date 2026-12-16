@@ -14,6 +14,7 @@
   "cuttings_required",
   "from_existing_ms",
   "from_new_ms",
+  "to_multiplication",
   "from_bought",
   "capacity_available",
   "ramp_pct",
@@ -46,14 +47,14 @@
    "label": "Week"
   },
   {
-   "columns": 2,
+   "columns": 1,
    "fieldname": "week_start_date",
    "fieldtype": "Date",
-   "in_list_view": 0,
-   "label": "Stuck In Week"
+   "in_list_view": 1,
+   "label": "Cut In Week"
   },
   {
-   "columns": 2,
+   "columns": 1,
    "description": "Plants this week's sticking supplies, for the planting week beside it. This is what the propagation unit hands the field.",
    "fieldname": "plants_to_stick",
    "fieldtype": "Int",
@@ -76,11 +77,18 @@
    "label": "From Existing MS"
   },
   {
-   "columns": 2,
+   "columns": 1,
    "fieldname": "from_new_ms",
    "fieldtype": "Int",
-   "in_list_view": 0,
-   "label": "From New MS"
+   "in_list_view": 1,
+   "label": "Cut For The Farm"
+  },
+  {
+   "fieldname": "to_multiplication",
+   "fieldtype": "Int",
+   "label": "Cut For Multiplication",
+   "in_list_view": 1,
+   "columns": 1
   },
   {
    "columns": 1,
@@ -102,15 +110,16 @@
   {
    "fieldname": "ramp_pct",
    "fieldtype": "Percent",
-   "in_list_view": 0,
+   "in_list_view": 1,
    "label": "Of Full Capacity",
-   "read_only": 1
+   "read_only": 1,
+   "columns": 1
   },
   {
    "columns": 1,
    "fieldname": "shortfall",
    "fieldtype": "Int",
-   "in_list_view": 0,
+   "in_list_view": 1,
    "label": "Short By"
   },
   {
@@ -120,14 +129,14 @@
    "in_list_view": 1,
    "label": "Deliver To Farm",
    "read_only": 1,
-   "columns": 2
+   "columns": 1
   },
   {
    "fieldname": "plant_week",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Planting Week",
-   "columns": 2
+   "columns": 1
   },
   {
    "fieldname": "notes",
@@ -171,7 +180,7 @@
    "fieldtype": "Date",
    "label": "Delivered On",
    "read_only": 1,
-   "in_list_view": 1,
+   "in_list_view": 0,
    "columns": 1
   },
   {
@@ -203,7 +212,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 18:30:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Propagation Week",

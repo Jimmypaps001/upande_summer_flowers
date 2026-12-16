@@ -373,6 +373,24 @@ def _cutting_plan(doc, multiplications=None):
 		n = cint(g[1:]) if g[:1] == "G" else 0
 		return "TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g)
 
+	# What the line hands the farm, keyed by the week it is planted: a cutting
+	# for the field roots and hardens before it goes in the ground.
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import (
+		field_cutting_weeks,
+	)
+	_v = frappe.get_cached_doc("Crop Protocol Version", doc.protocol)
+	_fw = field_cutting_weeks(_v)
+	# Kept as the share of that week's need the line meets, so the planting
+	# table applies it to its own plants-to-plant figure.
+	by_planting, _got = {}, {}
+	for r in m.get("schedule") or []:
+		if cint(r.to_field) or cint(r.demand):
+			wk = _week_label(add_days(getdate(r.week_start), 7 * _fw))
+			g = _got.setdefault(wk, [0, 0])
+			g[0] += cint(r.to_field); g[1] += cint(r.demand)
+	for wk, (got, need) in _got.items():
+		by_planting[wk] = round(min(1.0, got / float(need)), 4) if need else 1.0
+
 	prev_gens, prev_mothers = [], 0
 	for r in m.get("schedule") or []:
 		field, mult = cint(r.to_field), cint(r.to_multiplication)
@@ -396,6 +414,7 @@ def _cutting_plan(doc, multiplications=None):
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),
 	        "agreed_multiplications": agreed, "trying": trying,
+	        "by_planting": by_planting,
 	        "max_cycles": cint(v.max_multiplication_cycles) or ps.max_multiplications(),
 	        "ramp": v.get("ramp_profile") or "",
 	        "tc_arrives": _week_label(m.tc_arrival_date) if m.tc_arrival_date else None,

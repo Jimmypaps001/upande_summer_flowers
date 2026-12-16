@@ -251,11 +251,22 @@
 	function planting(d) {
 		const rows = d.plantings || [];
 		if (!rows.length) return `<h4>Planting</h4><div class="sfo-empty">No plantings yet.</div>`;
+		// Where the crop is cut from its own mothers, what the motherstock line
+		// actually hands over for each planting week, so the planting plan and
+		// the line can be read against each other.
+		const line = (d.motherstock && d.motherstock.by_planting) || null;
+		const fromLine = (r) => {
+			if (!line) return "";
+			const got = Math.round(r.plants_to_plant * (line[r.week] || 0));
+			const short = got < r.plants_to_plant * 0.99;
+			return `<td class="r"${short ? ' style="color:var(--bad,#c0392b);font-weight:600"' : ""}>${num(got)}`
+				+ `${short ? ` <small>(${num(r.plants_to_plant - got)} short)</small>` : ""}</td>`;
+		};
 		return `<h4>Planting <small>${rows.length} weeks · ${num(rows.reduce((t, r) => t + r.plants_to_plant, 0))} plants</small></h4>`
-			+ table(`<th>Week</th><th class="r">Plants to plant</th><th class="r">Area (m²)</th><th>Blocks</th><th>First harvest</th>`,
+			+ table(`<th>Week</th><th class="r">Plants to plant</th>${line ? '<th class="r">From the motherstock</th>' : ""}<th class="r">Area (m²)</th><th>Blocks</th><th>First harvest</th>`,
 				rows.map((r) => `<td>${esc(r.week)}${r.too_late ? ' <span class="pill bad">too late to order</span>' : ""}`
 					+ `${r.not_placed ? ' <span class="pill warn">no block</span>' : ""}</td>`
-					+ `<td class="r">${num(r.plants_to_plant)}</td><td class="r">${num(r.area_sqm)}</td>`
+					+ `<td class="r">${num(r.plants_to_plant)}</td>${fromLine(r)}<td class="r">${num(r.area_sqm)}</td>`
 					+ `<td class="dim">${esc((r.blocks || []).join(", ") || "—")}</td><td>${esc(r.first_harvest || "—")}</td>`), { limit: 12 });
 	}
 

@@ -634,6 +634,23 @@ class SummerFlowerProductionPlan(Document):
 		mothers = cint(req.get("pool"))
 		calculated = cint(req.get("units"))
 
+		# A crop cut from its own mothers buys what the motherstock line says:
+		# its suggested multiplications, the TC that needs and the date that
+		# TC must be ordered by. Sized here at the protocol's ceiling instead,
+		# the TC table and the line disagreed (4 cycles' TC under a 3-cycle line).
+		line_pick = None
+		if _cut_from_a_pool(v) and not self.tc_choice_committed:
+			try:
+				from upande_summer_flowers.summer_flowers import propagation_solver as _ps
+				sizing = _ps.peak_sizing(self)
+				if sizing:
+					cycles = cint(sizing["suggested"])
+					line_pick = sizing["options"][cycles]
+					calculated = cint(line_pick["buy"]) or calculated
+			except Exception:
+				frappe.clear_last_message()
+				line_pick = None
+
 		# A confirmed choice is the order; the calculation becomes advice about it.
 		if self.tc_choice_committed and cint(self.tc_plants_committed) > 0:
 			self.tc_plants_to_order = cint(self.tc_plants_committed)
@@ -649,6 +666,8 @@ class SummerFlowerProductionPlan(Document):
 		if first:
 			self.tc_order_by_date = tc_order_by_date(
 				v, iso_monday(first[0], first[1]), cycles=cycles)
+		if line_pick and line_pick.get("order_by"):
+			self.tc_order_by_date = getdate(line_pick["order_by"])
 		agreed_note = None
 		if self.tc_choice_committed and self.tc_order_date_committed:
 			self.tc_order_by_date = getdate(self.tc_order_date_committed)

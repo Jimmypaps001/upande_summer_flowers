@@ -73,6 +73,8 @@ class SummerFlowerPropagationPlan(Document):
 			frappe.clear_last_message()
 			ap = {}
 		pooled = bool(ov.get("pooled"))
+		if pooled and self.build_from_line(share):
+			return
 		forms = {"TC": "Tissue Culture", "Roots": "Roots", "Seeds": "Seeds"}
 		form = forms.get(ov.get("buy_stage") or "TC", ov.get("buy_stage") or "Tissue Culture")
 		monday = lambda wk: po._monday(wk) if wk else None
@@ -128,6 +130,81 @@ class SummerFlowerPropagationPlan(Document):
 			                      "cuttings_required": v.cuttings_for_plants(planting[wk]),
 			                      "from_bought": 0 if pooled else planting[wk],
 			                      "deliver_on": at, "plant_week": wk})
+
+	def build_from_line(self, share):
+		"""A crop cut from its own mothers: the unit's weeks are the motherstock
+		line's. The TC arrives once; every week after, the mothers are cut --
+		building up over the protocol's ramp -- and each cutting goes either to
+		the farm (rooted, hardened, planted) or back to multiply. Each round of
+		multiplication joins the pool, builds up the same way, and is cut every
+		week until the whole line is cleared."""
+		from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import (
+			field_cutting_weeks,
+		)
+
+		ms = self.motherstock_line()
+		if ms:
+			# Worked out again on the agreed figures, so a plan changed since the
+			# line was last saved is not raised on last week's numbers.
+			try:
+				ms.rebuild()
+			except Exception:
+				frappe.clear_last_message()
+		if not ms or not ms.get("schedule"):
+			return False
+		v = self._version
+		to_farm_weeks = field_cutting_weeks(v)
+		per_plant = flt(v.cuttings_per_plant_required) or 1.0
+		per_week = flt(v.cuttings_per_plant_per_week) or 1.0
+		sc = lambda q: int(round(cint(q) * share))
+
+		def label(g):
+			g = (g or "").strip()
+			n = cint(g[1:]) if g[:1] == "G" else 0
+			return "TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g)
+
+		intake, weeks, prev, prev_mothers = [], [], [], 0
+		if cint(ms.tc_to_order) and ms.tc_arrival_date:
+			at = getdate(ms.tc_arrival_date)
+			intake.append({"week_start_date": at, "week_iso": _iso(at), "form": "Tissue Culture",
+			               "source": _("TC order"), "reference": ms.name,
+			               "units": sc(ms.tc_to_order), "plants": sc(ms.tc_to_order),
+			               "ready_on": ms.first_cut_date, "ready_week": _iso(ms.first_cut_date) if ms.first_cut_date else ""})
+		for r in ms.schedule:
+			at = getdate(r.week_start)
+			gens = [g.strip() for g in (r.generations_live or "").split(",") if g.strip()]
+			mothers, cut = cint(r.mothers_standing), cint(r.cuttings_cut)
+			field, mult, need = cint(r.to_field), cint(r.to_multiplication), cint(r.demand)
+			joined = [label(g) for g in gens if g not in prev and label(g) != "TC"]
+			if joined and mothers > prev_mothers:
+				intake.append({"week_start_date": at, "week_iso": _iso(at), "form": "Tissue Culture",
+				               "source": _("Multiplication"), "reference": ", ".join(joined) + _(" joins"),
+				               "units": 0, "plants": sc(mothers - prev_mothers),
+				               "ready_on": at, "ready_week": _iso(at)})
+			full = int(round(mothers * per_week))
+			building = full and cut and cut < full
+			if field or mult or need or building:
+				out = add_days(at, 7 * to_farm_weeks) if (field or need) else None
+				notes = []
+				if joined and mothers > prev_mothers:
+					notes.append(_("{0} joins").format(", ".join(joined)))
+				if mult:
+					notes.append(_("cut for multiplication"))
+				weeks.append({
+					"year": at.isocalendar()[0], "week_no": at.isocalendar()[1], "week_start_date": at,
+					"plants_to_stick": sc(round(need / per_plant)) if need else 0,
+					"cuttings_required": sc(need),
+					"from_new_ms": sc(field), "to_multiplication": sc(mult),
+					"capacity_available": sc(cut),
+					"ramp_pct": round(100.0 * cut / full, 1) if full else 0,
+					"shortfall": sc(r.shortfall),
+					"deliver_on": out, "plant_week": _iso(out) if out else "",
+					"notes": "; ".join(notes) or None,
+				})
+			prev, prev_mothers = gens, mothers
+		self.set("intake", sorted(intake, key=lambda x: x["week_iso"] or ""))
+		self.set("weeks", weeks)
+		return True
 
 	# --------------------------------------------------------------- header
 	def snapshot(self):
