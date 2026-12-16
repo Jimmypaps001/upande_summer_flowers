@@ -165,6 +165,15 @@ def build(plan, view=None):
 
 	weekly_prod = [sum(p["weekly"][i] for p in plantings) for i in range(len(grid))]
 	demand = {(cint(w.year), cint(w.week_no)): cint(w.demand_stems) for w in plan.plan_weeks}
+	if computed:
+		# Outside the season the plan holds no demand of its own, so it is read
+		# off the market demand the plan was built from (every week it covers).
+		md = plan.get("market_demand")
+		if md and frappe.db.exists("Summer Flower Market Demand", md):
+			for w in frappe.get_all("Summer Flower Demand Week",
+			                        filters={"parent": md, "parenttype": "Summer Flower Market Demand"},
+			                        fields=["year", "week_no", "demand_stems"]):
+				demand.setdefault((cint(w.year), cint(w.week_no)), cint(w.demand_stems))
 	weekly_dem = [demand.get((y, w), 0) for (y, w, _m) in grid]
 	area = {(cint(w.year), cint(w.week_no)): flt(w.area_ha) for w in plan.plan_weeks}
 	if computed:

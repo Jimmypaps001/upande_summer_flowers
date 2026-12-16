@@ -314,7 +314,7 @@ function sheet_html(d) {
 		+ `<b>${__("Show")}</b><select data-sheet-view class="form-control input-xs" style="width:auto;display:inline-block">`
 		+ views.map(([v, l]) => `<option value="${v}"${v === (d.view || "") ? " selected" : ""}>${l}</option>`).join("")
 		+ `</select><span class="text-muted">${d.view
-			? __("Weeks worked out from each planting's flushes. Demand is only known for the plan's season.")
+			? __("Weeks worked out from each planting's flushes. Demand comes from the plan's market demand, for every week it covers.")
 			: __("The plan's season. Pick a year or Lifetime to see the flushes outside it.")}</span></div>`;
 	picker += `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-bottom:6px;font-size:11px">`
 		+ `<b>${__("Columns")}</b>`;
