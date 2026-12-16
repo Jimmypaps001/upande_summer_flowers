@@ -421,7 +421,7 @@
 		const facts = [m.tc && `${num(m.tc)} TC`, m.tc_arrives && `arrives ${esc(m.tc_arrives)}`,
 			m.first_cut && `first cut ${esc(m.first_cut)}`, m.peak_mothers && `${num(m.peak_mothers)} mothers at the peak`,
 			m.cleared && `cleared ${esc(m.cleared)}`].filter(Boolean).join(" · ");
-		let h = `<h4>Motherstock: when to cut <small>${facts}</small></h4>`;
+		let h = `<h4>Motherstock: when to cut <small>${facts}</small></h4>` + cyclePicker(m);
 		if (!rows.length) return h + `<div class="sfo-empty">No cutting in these weeks.</div>`;
 		const blank = (v) => (v ? num(v) : "");
 		const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
@@ -436,6 +436,55 @@
 				+ `<td class="r">${num(sum("to_multiplication"))}</td><td class="r">${num(sum("needed"))}</td>`
 				+ `<td class="r">${blank(sum("short"))}</td><td></td>` });
 		return h;
+	}
+
+	// Multiply how many times: pick one to redraw the weeks for it, then agree it.
+	function cyclePicker(m) {
+		const max = Math.max(m.max_cycles || 0, m.multiplications || 0);
+		const opts = [];
+		for (let c = 0; c <= max; c++) {
+			const tag = c === m.agreed_multiplications ? " (agreed)" : "";
+			opts.push(`<option value="${c}"${c === m.multiplications ? " selected" : ""}>${c === 0 ? "0 — buy it all" : c}${tag}</option>`);
+		}
+		const agreed = m.agreed_multiplications;
+		const differs = agreed == null || (m.trying && m.multiplications !== agreed);
+		return `<div class="sfo-cycles" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px">`
+			+ `<label style="margin:0">Multiply <select class="sfo-in" data-cycles style="width:auto">${opts.join("")}</select> times</label>`
+			+ (differs
+				? `<button class="sfo-btn" data-cycles-agree>Use ${m.multiplications}</button>`
+				  + `<span class="sfo-empty" style="padding:0">Showing ${m.multiplications}; the agreed line is ${agreed == null ? "not set yet" : agreed}. Not saved until you press Use.</span>`
+				: `<span class="sfo-empty" style="padding:0">Each time halves the TC but adds a round of rooting and establishment. Up to ${m.max_cycles} on this protocol.</span>`)
+			+ `</div>`;
+	}
+
+	function wireCycles(el, d) {
+		const sel = el.querySelector("[data-cycles]");
+		if (!sel) return;
+		const go = d._call || ((m, a) => frappe.call({ method: m, args: a }).then((r) => r && r.message));
+		const keep = (next) => Object.assign(next || {}, { _editable: d._editable, _call: d._call,
+			_suppliers: d._suppliers, _onChanged: d._onChanged, _filter: d._filter, _last: null });
+		sel.addEventListener("change", () => {
+			sel.disabled = true;
+			go(METHOD, { plan: d.plan, multiplications: sel.value })
+				.then((next) => render(el, keep(next)), () => { sel.disabled = false; });
+		});
+		const btn = el.querySelector("[data-cycles-agree]");
+		if (btn) btn.addEventListener("click", () => {
+			btn.disabled = true;
+			const n = d.motherstock.multiplications;
+			go("upande_summer_flowers.summer_flowers.operations_api.agree_motherstock_line",
+				{ plan: d.plan, multiplications: n })
+				.then(() => go(METHOD, { plan: d.plan }))
+				.then((next) => {
+					render(el, keep(next));
+					if (window.frappe && frappe.show_alert) frappe.show_alert({ message: `Line agreed at ${n} multiplication(s)`, indicator: "green" });
+					if (d._onChanged) d._onChanged({});
+				}, (e) => {
+					btn.disabled = false;
+					const msg = (e && e.message) || String(e || "Could not agree the line");
+					if (window.frappe && frappe.msgprint) frappe.msgprint(msg); else alert(msg);
+				});
+		});
 	}
 
 	// The payload as the filter leaves it: deliveries and plantings of that week / supplier.
@@ -472,6 +521,7 @@
 			if (s.dataset.filter === "year") filt(d).half = "";
 			render(el, d);
 		}));
+		wireCycles(el, d);
 		const clr = el.querySelector("[data-filter-clear]");
 		if (clr) clr.addEventListener("click", () => { d._filter = null; render(el, d); });
 		if (d._editable) wire(el, d);

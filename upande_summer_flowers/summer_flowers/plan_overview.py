@@ -122,7 +122,7 @@ def _picks(doc):
 
 
 @frappe.whitelist()
-def plan_overview(plan, with_cutting=True):
+def plan_overview(plan, with_cutting=True, multiplications=None):
 	doc = frappe.get_doc("Summer Flower Production Plan", plan)
 	frappe.has_permission("Summer Flower Production Plan", "read", doc, throw=True)
 	out = {"plan": doc.name, "variety": doc.variety, "farm": doc.farm,
@@ -336,20 +336,29 @@ def plan_overview(plan, with_cutting=True):
 
 	# The share of what is planted that stands once it has established.
 	out["establishment"] = establishment(v)
-	out["motherstock"] = _cutting_plan(doc) if pooled and cint(with_cutting) else None
+	out["motherstock"] = _cutting_plan(doc, multiplications) if pooled and cint(with_cutting) else None
 	return out
 
 
-def _cutting_plan(doc):
+def _cutting_plan(doc, multiplications=None):
 	"""For a crop cut from its own mothers: week by week, what to cut and where it goes.
 
 	Worked out fresh from the motherstock line, on the TC quantity its
-	Motherstock Plan has agreed, and not saved."""
+	Motherstock Plan has agreed, and not saved. Given a number of
+	multiplications, the line is worked out for that instead (TC re-sized to
+	it), so the form can show what another choice would do before agreeing it."""
+	from upande_summer_flowers.summer_flowers import propagation_solver as ps
+
 	ms = "Summer Flower Motherstock Plan"
+	trying = multiplications not in (None, "")
 	try:
 		name = frappe.db.get_value(ms, {"production_plan": doc.name}, "name")
 		m = frappe.get_doc(ms, name) if name else frappe.new_doc(ms)
+		agreed = cint(m.multiplications) if name else None
 		m.production_plan = doc.name
+		if trying:
+			m.multiplications = cint(multiplications)
+			m.tc_to_order = 0
 		m.rebuild()
 	except Exception:
 		frappe.clear_last_message()
@@ -364,8 +373,11 @@ def _cutting_plan(doc):
 		             "to_field": field, "to_multiplication": mult, "cut": field + mult,
 		             "needed": cint(r.demand), "short": cint(r.shortfall),
 		             "removed": cint(r.mothers_removed), "event": r.event or ""})
+	v = frappe.get_cached_doc("Crop Protocol Version", doc.protocol)
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),
+	        "agreed_multiplications": agreed, "trying": trying,
+	        "max_cycles": cint(v.max_multiplication_cycles) or ps.max_multiplications(),
 	        "tc_arrives": _week_label(m.tc_arrival_date) if m.tc_arrival_date else None,
 	        "first_cut": _week_label(m.first_cut_date) if m.first_cut_date else None,
 	        "cleared": _week_label(m.line_end_date) if m.line_end_date else None,
