@@ -581,7 +581,7 @@
           <span class="pl-actions">
             <label class="pl-inline">{{ _("TC plants") }}
               <input type="number" id="tc-qty" min="0" step="50"></label>
-            <label class="pl-inline">{{ _("Multiply") }}
+            <label class="pl-inline" title="{{ _('How many times the motherstock is multiplied before cuttings go to the field. Or click a row in the table below.') }}">{{ _("Multiply (times)") }}
               <input type="number" id="tc-divert" min="0" max="4" step="1"></label>
             <label class="pl-inline" id="tc-roots-l" style="display:none">{{ _("Roots") }}
               <input type="number" id="tc-roots" min="0" step="100"></label>
@@ -610,6 +610,7 @@
             >{{ _("Reset") }}</button>
           </span>
         </div>
+        <div id="tc-options"></div>
         <div class="pl-tiles pl-tiles-sm" id="tc-tiles"></div>
         <!-- The same loss ladder the bought-material card draws. A pool crop
              loses plants to grading and to establishment exactly like any
@@ -4816,6 +4817,43 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
     inp.select();
   }
 
+  // Every multiplication count side by side, so moving from 0 to 1 to 2 shows
+  // what it does to the TC bought, the order date, the time to a full pool and
+  // the demand met. Clicking a row is the same as typing it in Multiply.
+  function renderTcOptions(t, c) {
+    const box = $("tc-options");
+    if (!box) return;
+    const opts = t.options || [];
+    if (!opts.length) { box.innerHTML = ""; return; }
+    const base = opts[0], peak = t.peak || {}, cap = peak.max ?? (opts.length - 1);
+    const wks = (a, b) => (a && b) ? Math.round((new Date(b) - new Date(a)) / 6048e5) : 0;
+    const need = (t.need || {}).weeks || c.weeks || 0;
+    const rows = opts.filter((o) => o.cycles <= cap).map((o) => {
+      const on = o.cycles === c.multiplications;
+      const earlier = o.cycles ? wks(o.order_by, base.order_by) : 0;
+      const ok = o.weeks_met >= need;
+      return `<tr data-cycles="${o.cycles}" style="cursor:pointer;${on ? "background:var(--bg-green,#eefbf3);font-weight:600" : ""}">
+        <td>${o.cycles === 0 ? "0 — buy it all" : o.cycles}${o.cycles === peak.suggested ? " ★" : ""}${on ? " ◀" : ""}</td>
+        <td class="n">${num(o.buy)}${o.cycles ? `<div class="pl-dim">${num(base.buy - o.buy)} fewer</div>` : ""}</td>
+        <td>${fdate(o.order_by)}${earlier ? `<div class="pl-dim">${earlier} wk earlier</div>` : ""}</td>
+        <td class="n">${o.weeks_to_full_pool}</td>
+        <td>${fdate(o.first_cut)}</td>
+        <td class="n">${num(o.pool)}</td>
+        <td class="n" style="color:${ok ? "var(--good,#278f5e)" : "var(--critical,#e03636)"}">${o.weeks_met} / ${need}</td>
+        <td class="n"${o.shortfall ? ' style="color:var(--critical,#e03636)"' : ""}>${num(o.shortfall)}</td></tr>`;
+    }).join("");
+    box.innerHTML = `<h3 style="margin:8px 0 4px">How many times to multiply — click a row</h3>
+      <div class="pl-scroll"><table class="pl-t"><thead><tr><th>Multiply</th><th class="n">TC to buy</th>
+      <th>Order by</th><th class="n">Weeks TC → full pool</th><th>First cut</th><th class="n">Most mothers</th>
+      <th class="n">Demand weeks met</th><th class="n">Cuttings short</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="pl-note">Each time you multiply, the TC halves but a round of rooting and establishment is added, so the order goes in earlier and the line has fewer weeks left for the field. ★ = suggested: the most times that still meets demand (the protocol allows ${cap}).</p>`;
+    box.querySelectorAll("tr[data-cycles]").forEach((tr) => tr.addEventListener("click", () => {
+      $("tc-divert").value = tr.dataset.cycles;
+      $("tc-qty").value = "";
+      loadTc(null);
+    }));
+  }
+
   function loadTc(qty) {
     if (!(S.dv && S.dv.plan)) { S.tc = null; renderTc(); return Promise.resolve(); }
     // Both knobs travel together, EXCEPT that the multiplication sizes the
@@ -6474,6 +6512,7 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
       noteBox.innerHTML = "";
     }
 
+    renderTcOptions(t, c);
     const met = c.weeks_met || 0, all = c.weeks || 0;
     $("tc-tiles").innerHTML = [
       { k: "TC to buy", v: num(c.tc),

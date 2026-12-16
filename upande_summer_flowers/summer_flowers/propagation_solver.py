@@ -520,8 +520,14 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 			"pool": cint(walk["peak_pool"]),
 		})
 
-	# What the protocol says, and nothing cleverer. "Max times re-rooted" is
-	suggested = max(0, min(cint(max_cycles), len(options) - 1))
+	# Suggest the most cycles that still meets demand as well as the best option
+	# does. The protocol's figure is only the ceiling: every extra cycle adds a
+	# round of rooting and establishment, and on a short line that round eats the
+	# weeks the field needs -- 4 cycles can cover nothing where 1 covers it all.
+	allowed = options[: max(0, min(cint(max_cycles), len(options) - 1)) + 1]
+	best = max((o["weeks_met"], -o["shortfall"]) for o in allowed)
+	suggested = max(o["cycles"] for o in allowed
+	                if o["weeks_met"] == best[0] and o["shortfall"] <= -best[1] * 1.02 + 1)
 	chosen = cint(cycles) if cycles not in (None, "") else suggested
 	chosen = max(0, min(chosen, cint(max_cycles)))
 
