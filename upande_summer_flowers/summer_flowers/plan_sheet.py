@@ -13,8 +13,11 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December")
 
 
-def build(plan):
-	"""Arrange the plan as the workbook's rows and columns."""
+def build(plan, view=None):
+	"""Arrange the plan as the workbook's rows and columns.
+
+	view: None for the plan's season, a calendar year ("2025") or "lifetime"
+	for every week from the first planting to the last flush."""
 	if isinstance(plan, str):
 		plan = frappe.get_doc("Summer Flower Production Plan", plan)
 	protocol = frappe.get_cached_doc("Crop Protocol Version", plan.protocol) \
@@ -47,6 +50,48 @@ def build(plan):
 	grid_last = getdate(grid[-1][2]) if grid else None
 	flush_no = {cint(off): i + 1 for i, (off, _s) in enumerate(curve)}
 
+	# Another window than the season: the weeks are worked out from each
+	# planting's flush curve (plants standing x stems per plant x saleable),
+	# which is how the season's own figures are made.
+	def week_of(d):
+		d = getdate(d)
+		return d - datetime.timedelta(days=d.weekday())
+
+	span = []
+	for row in plan.plan_blocks:
+		if row.planting_date and curve:
+			start = week_of(row.planting_date)
+			span += [start, start + datetime.timedelta(weeks=cint(curve[-1][0]))]
+	years = sorted({d.isocalendar()[0] for d in span})
+	if years:
+		years = list(range(years[0], years[-1] + 1))
+	view = str(view or "").strip()
+	computed = bool(view) and bool(span) and (view == "lifetime" or (view.isdigit() and cint(view) in years))
+	if computed:
+		if view == "lifetime":
+			a, b = min(span), max(span)
+		else:
+			a = week_of(datetime.date.fromisocalendar(cint(view), 1, 1))
+			b = week_of(datetime.date.fromisocalendar(cint(view) + 1, 1, 1)) - datetime.timedelta(weeks=1)
+		grid, d0 = [], a
+		while d0 <= b:
+			iy, iw, _dw = d0.isocalendar()
+			grid.append((iy, iw, str(d0)))
+			d0 += datetime.timedelta(weeks=1)
+		grid_first, grid_last = getdate(grid[0][2]), getdate(grid[-1][2])
+		col = {(y, w): i for i, (y, w, _m) in enumerate(grid)}
+
+		def cut_weeks(row):
+			out = {}
+			if not row.planting_date:
+				return out
+			start = week_of(row.planting_date)
+			for off, spp in curve:
+				iy, iw, _dw = (start + datetime.timedelta(weeks=cint(off))).isocalendar()
+				k = "%s-%s" % (iy, iw)
+				out[k] = out.get(k, 0) + int(round(flt(row.plants) * flt(spp) * keep))
+			return out
+
 	def life(row):
 		if not (curve and row.planting_date and grid_first):
 			return None
@@ -71,8 +116,8 @@ def build(plan):
 
 	plantings = []
 	for i, row in enumerate(plan.plan_blocks):
-		mine = stems[i]["weeks"] if i < len(stems) else {}
 		extra = stems[i] if i < len(stems) else {}
+		mine = cut_weeks(row) if computed else (stems[i]["weeks"] if i < len(stems) else {})
 		weekly = [cint(mine.get("%s-%s" % (y, w), 0)) for (y, w, _m) in grid]
 		whole = life(row) or {}
 		monday = (getdate(row.planting_date) - datetime.timedelta(days=getdate(row.planting_date).weekday())
@@ -122,6 +167,18 @@ def build(plan):
 	demand = {(cint(w.year), cint(w.week_no)): cint(w.demand_stems) for w in plan.plan_weeks}
 	weekly_dem = [demand.get((y, w), 0) for (y, w, _m) in grid]
 	area = {(cint(w.year), cint(w.week_no)): flt(w.area_ha) for w in plan.plan_weeks}
+	if computed:
+		# Area standing: planted and not yet uprooted that week.
+		area = {}
+		for i, row in enumerate(plan.plan_blocks):
+			if not row.planting_date:
+				continue
+			start = week_of(row.planting_date)
+			up = (stems[i] if i < len(stems) else {}).get("uproot")
+			end = week_of(up) if up else start + datetime.timedelta(weeks=cint(curve[-1][0]) + 1)
+			for (y, w, m) in grid:
+				if start <= getdate(m) < end:
+					area[(y, w)] = area.get((y, w), 0) + flt(row.net_area_ha)
 
 	# Monthly figures are shown against the first week of each month, exactly as the
 	monthly_prod, monthly_dem = [0] * len(grid), [0] * len(grid)
@@ -157,7 +214,9 @@ def build(plan):
 		"plan": plan.name,
 		# Planting to meet demand is the whole exercise, so the sheet says plainly
 		# which weeks it misses and what planting them would have taken.
-		"gaps": shortfalls(grid, weekly_prod, weekly_dem, plantings, protocol, route),
+		"gaps": [] if computed else shortfalls(grid, weekly_prod, weekly_dem, plantings, protocol, route),
+		"view": view if computed else "",
+		"years": years,
 		"variety": plan.variety,
 		"farm": plan.farm,
 		"season": plan.season,
@@ -367,9 +426,9 @@ def assumptions(v):
 
 
 @frappe.whitelist()
-def sheet(plan):
+def sheet(plan, view=None):
 	frappe.has_permission("Summer Flower Production Plan", "read", plan, throw=True)
-	return build(plan)
+	return build(plan, view=view)
 
 
 @frappe.whitelist()

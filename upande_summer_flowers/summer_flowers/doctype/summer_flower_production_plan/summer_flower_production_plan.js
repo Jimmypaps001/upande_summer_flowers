@@ -239,12 +239,14 @@ function fmt(n) {
 	return frappe.format(n, { fieldtype: "Int" });
 }
 
-function render_sheet(frm) {
+function render_sheet(frm, view) {
 	const wrap = frm.get_field("matrix_html").$wrapper;
+	if (view === undefined) view = frm._sheet_view || "";
+	frm._sheet_view = view;
 	wrap.html(`<div class="text-muted">${__("Loading sheet...")}</div>`);
 	frappe.call({
 		method: "upande_summer_flowers.summer_flowers.plan_sheet.sheet",
-		args: { plan: frm.doc.name },
+		args: { plan: frm.doc.name, view: view || null },
 		callback: (r) => {
 			if (!r.message) return;
 			const draw = () => {
@@ -255,6 +257,9 @@ function render_sheet(frm) {
 					else hidden[this.dataset.sheetCol] = 1;
 					localStorage.setItem(SHEET_HIDDEN, JSON.stringify(hidden));
 					draw();
+				});
+				wrap.find("[data-sheet-view]").on("change", function () {
+					render_sheet(frm, this.value);
 				});
 			};
 			draw();
@@ -302,7 +307,16 @@ function sheet_html(d) {
 	const key = (c) => c[0].replace(/ \(.*\)$/, "");
 	lead.splice(0, lead.length, ...all.filter((c) => !hidden[key(c)]));
 	if (!lead.length) lead.push(["", () => ""]);
-	let picker = `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-bottom:6px;font-size:11px">`
+	const views = [["", `${__("Season")} ${esc(d.season || "")}`]]
+		.concat((d.years || []).map((y) => [String(y), String(y)]))
+		.concat([["lifetime", __("Lifetime (every flush)")]]);
+	let picker = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:12px">`
+		+ `<b>${__("Show")}</b><select data-sheet-view class="form-control input-xs" style="width:auto;display:inline-block">`
+		+ views.map(([v, l]) => `<option value="${v}"${v === (d.view || "") ? " selected" : ""}>${l}</option>`).join("")
+		+ `</select><span class="text-muted">${d.view
+			? __("Weeks worked out from each planting's flushes. Demand is only known for the plan's season.")
+			: __("The plan's season. Pick a year or Lifetime to see the flushes outside it.")}</span></div>`;
+	picker += `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-bottom:6px;font-size:11px">`
 		+ `<b>${__("Columns")}</b>`;
 	all.forEach((c) => {
 		picker += `<label style="margin:0;font-weight:normal"><input type="checkbox" data-sheet-col="${esc(key(c))}"`
@@ -317,7 +331,7 @@ function sheet_html(d) {
 	h += `<th colspan="5"></th></tr><tr>`;
 	lead.forEach((c) => (h += `<th${c[2] ? ' class="text-right"' : ""}>${c[0]}</th>`));
 	d.grid.forEach((g) => (h += `<th class="text-center">${g.week}</th>`));
-	h += `<th>Season total</th><th>Cut after<br>season</th><th>Rejected<br>(${d.reject_pct || 0}%)</th>`
+	h += `<th>${d.view ? __("Total shown") : "Season total"}</th><th>Cut after<br>${d.view ? __("these weeks") : "season"}</th><th>Rejected<br>(${d.reject_pct || 0}%)</th>`
 		+ `<th>Stems/<br>ha</th><th>Lifetime</th></tr></thead><tbody>`;
 
 	d.plantings.forEach((p) => {
