@@ -597,9 +597,10 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
                sends_allowed=None, batches=None, survival=1.0):
 	"""One motherstock line, week by week, from a given first cut."""
 	first_cut = getdate(first_cut)
-	# Every generation cuts for one motherstock life from ITS OWN first cut. The
-	# line ends when the last of them does, not 52 weeks after the TC batch.
+	# Everything raised from the first motherstock goes out with it: one
+	# motherstock life after ITS first cut, every generation clears together.
 	line_end = add_days(first_cut, 7 * cint(life))
+	ramp_lead = max(0, len(ramp or [1.0]) - 1)
 	# Each multiplication is its own size: the step in demand it was raised for.
 	given = [cint(b) for b in (batches or []) if cint(b) > 0]
 	batches = given or [cint(buy)] * min(cint(c), max_multiplications())
@@ -634,18 +635,18 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		return round_up_to_area(ahead[nxt] / per_week, per_area)
 
 	rows, week, n, run, short = [], first_cut, 0, 0, 0
-	while week < line_end or arrivals:
+	target = None          # the round being gathered: {"cut": cuttings, "land": mothers}
+	while week < line_end:
 		n += 1
 		event = []
 		for g in arrivals.pop(week, []):
 			gens.append(g)
-			line_end = max(line_end, getdate(g["expiry_date"]))
 			event.append(_("Generation {0} starts cutting").format(g["generation"]))
 
 		# Cut off what the rest of the season cannot use, oldest mothers first: a
 		removed = 0
 		if sends >= sends_allowed and not arrivals:
-			live = [g for g in gens if getdate(g["first_cut_date"]) <= week < getdate(g["expiry_date"])]
+			live = [g for g in gens if getdate(g["first_cut_date"]) <= week]
 			standing_now = sum(cint(g["live"]) for g in live)
 			spare_mothers = standing_now - keep_at(week)
 			for g in sorted(live, key=lambda x: x["generation"]):
@@ -662,7 +663,7 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		standing, cut = 0, 0.0
 		for g in gens:
 			on = getdate(g["first_cut_date"])
-			if on > week or week >= getdate(g["expiry_date"]):
+			if on > week:
 				continue
 			standing += cint(g["live"])
 			cut += cint(g["live"]) * per_week * ramp_ratio((week - on).days // 7, ramp)
@@ -675,26 +676,63 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		run += to_field
 
 		to_mult = 0
-		# A multiplication waits for the one before it to land: the next round is
-		# cut from the doubled pool, not from the TC alone.
-		if sends < sends_allowed and surplus > 0 and not arrivals:
-			want_batch = batches[sends]
-			# Cuttings to stick, so that after rooting losses want_batch mothers land.
-			want_cut = int(math.ceil(want_batch / (flt(survival) or 1.0)))
+		# Multiply when the market needs it, not as soon as the cuttings exist: a
+		# round is cut just early enough to root, establish and climb its build-up
+		# by the first week demand outgrows the standing pool, and it is only as
+		# big as that demand needs.
+		if target is None and sends < sends_allowed and not arrivals:
+			pool = sum(cint(g["live"]) for g in gens)
+			left = sends_allowed - sends
+
+			def gather_weeks(want):
+				"""Weeks to gather `want` cuttings from what the field leaves, from now."""
+				got, k, w = 0, 0, week
+				while got < want and k < 52:
+					got += max(0, pool * per_week - cint(demand.get(w, 0)))
+					k, w = k + 1, add_days(w, 7)
+				return k
+
+			short_week = next((d for d in keep_from
+			                   if d >= week and cint(demand[d]) > pool * per_week), None)
+			if short_week is not None:
+				need = round_up_to_area(ahead[short_week] / per_week, per_area) - pool
+				last_round = left <= 1
+				# One cutting per standing mother doubles the pool; only the last
+				# round the protocol allows may gather beyond that.
+				land = max(0, need if last_round else min(need, pool))
+				want_cut = int(math.ceil(land / (flt(survival) or 1.0)))
+				gw = gather_weeks(want_cut)
+				one_round = regen + ramp_lead + gw + 1
+				# Start early enough for every round still to come: a week that
+				# needs three doublings needs three rounds' time before it.
+				start_by = None
+				for d in keep_from:
+					if d < week or cint(demand[d]) <= pool * per_week:
+						continue
+					rounds = math.ceil(math.log(cint(demand[d]) / float(pool * per_week), 2)) if pool else left
+					rounds = max(1, min(left, rounds))
+					sb = add_days(getdate(d), -7 * rounds * one_round)
+					start_by = sb if start_by is None else min(start_by, sb)
+				lands_by = add_days(week, 7 * (regen + gw))
+				if land > 0 and start_by is not None and week >= start_by and lands_by < line_end:
+					target = {"cut": want_cut, "land": land}
+		if target is not None and surplus > 0:
+			want_cut, want_batch = target["cut"], target["land"]
 			to_mult = min(surplus, want_cut - batch)
 			if batch == 0 and to_mult:
 				batch_from = week
 			batch += to_mult
 			if batch >= want_cut:
 				sends += 1
+				target = None
 				lands = add_days(week, 7 * regen)
 				arrivals.setdefault(lands, []).append({
 					"generation": len(gens) + len(
 						[x for v2 in arrivals.values() for x in v2]) + 1,
 					"mothers": want_batch, "live": want_batch, "arrivals": 1,
 					"first_cut_date": str(lands),
-					"cutting_weeks": cint(life),
-					"expiry_date": str(add_days(lands, 7 * cint(life))),
+					"cutting_weeks": max(0, (line_end - lands).days // 7),
+					"expiry_date": str(line_end),
 					"stuck_date": str(batch_from),
 				})
 				event.append(_("Multiplication {0} of {1} sent, {2} plants land {3}").format(
@@ -707,7 +745,7 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 			"week_no": n, "week_start": str(week), "event": "; ".join(event),
 			"generations_live": ", ".join(
 				"G%d" % g["generation"] for g in gens
-				if getdate(g["first_cut_date"]) <= week < getdate(g["expiry_date"])),
+				if getdate(g["first_cut_date"]) <= week),
 			"mothers_standing": standing, "cuttings_cut": cut,
 			"to_multiplication": to_mult,
 			"to_field": to_field, "cumulative_to_field": run,

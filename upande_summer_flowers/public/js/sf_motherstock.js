@@ -75,7 +75,7 @@
 			<table><thead><tr><th>${__("Batch")}</th><th>${__("Mothers")}</th><th>${__("Still standing")}</th>
 			<th>${__("Stuck")}</th><th>${__("First cut")}</th><th>${__("Weeks cutting")}</th><th>${__("Ends")}</th></tr></thead>
 			<tbody>${rows}</tbody></table>
-			<div class="note">${__("Each cycle takes a cutting from every standing mother and roots it, so the pool doubles: multiply once and you buy half the TC, twice and you buy a quarter. New mothers cut once they are established, and every mother keeps cutting until its life ends.")}</div>`;
+			<div class="note">${__("Each cycle takes a cutting from every standing mother and roots it, so the pool doubles: multiply once and you buy half the TC, twice and you buy a quarter. A round is cut just early enough to establish by the week demand needs it, and only as big as that demand. Everything raised from the first motherstock ends with it, one motherstock life after its first cut.")}</div>`;
 	}
 
 	function weeks(c) {
