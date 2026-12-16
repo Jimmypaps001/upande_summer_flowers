@@ -507,6 +507,21 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 	demand = demand_by_sticking_week(plan)
 	if not demand:
 		return None
+	# Worked out once per request for the same demand and protocol: the cutting
+	# table, the deliveries and the lines summary all ask for it.
+	cache = getattr(frappe.local, "sf_sizing_cache", None)
+	if cache is None:
+		cache = frappe.local.sf_sizing_cache = {}
+	key = (plan.protocol, v.modified, tuple(sorted((str(k), q) for k, q in demand.items())),
+	       str(cycles), str(max_cycles))
+	if key in cache:
+		return cache[key]
+	out = _peak_sizing(plan, v, demand, cycles, max_cycles)
+	cache[key] = out
+	return out
+
+
+def _peak_sizing(plan, v, demand, cycles, max_cycles):
 	peak = max(demand.values())
 	peak_week = max(demand, key=lambda d: demand[d])
 	first_stick = min(demand)
