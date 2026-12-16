@@ -1714,6 +1714,17 @@ def _losses_of(v):
 	        "routes_differ": len({r["survival_pct"] for r in routes}) > 1}
 
 
+def field_cutting_weeks(v):
+	"""Sticking to planting for a cutting sent to the farm: rooting, then hardening.
+
+	A cutting from the motherstock that goes to the field roots and then hardens
+	before it is planted. One sent back to multiply does not harden."""
+	weeks = cint(v.sticking_to_planting_weeks)
+	if _cut_from_a_pool(v):
+		weeks += cint(v.hardening_weeks)
+	return weeks
+
+
 def _cut_from_a_pool(v):
 	"""Whether this crop is cut from something standing, or bought and planted."""
 	return bool(cint(v.get("cut_from_own_stock"))
@@ -1879,7 +1890,7 @@ def plan_preview(market_demand, farm=None, season_start_year=None):
 		if _cut_from_a_pool(v):
 			weeks_back = cint(lab_lead_weeks(v)) + cint(v.lead_time_weeks) \
 				+ cint(v.first_harvest_offset_weeks) \
-				+ cint(v.sticking_to_planting_weeks)
+				+ field_cutting_weeks(v)
 		else:
 			weeks_back = (cint(v.lead_time_weeks) + _weeks_to_a_plant(v)
 			              + cint(v.first_harvest_offset_weeks))
@@ -3081,7 +3092,7 @@ def _populate(plan, programme=None):
 	# quotes, so what the plan commits to is what the preview promised.
 	_lifts = _lift_profile(protocol, _entry_stage_of(protocol))
 	stick_weeks = (cint(_lifts[0]["weeks_after"]) if _lifts
-	               else cint(protocol.sticking_to_planting_weeks) or 0)
+	               else field_cutting_weeks(protocol))
 	turnaround = cint(protocol.turnaround_weeks)
 	today = getdate(nowdate())
 	# The protocol states the minimum as net area; it has already rounded that up

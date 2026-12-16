@@ -474,15 +474,17 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 	ramp_lead = max(0, len(v.ramp_ratios() or [1.0]) - 1)
 
 	ramp = v.ramp_ratios() or [1.0]
+	survival = rooting_survival(v)
 	options = []
 	for c in range(0, cint(max_cycles) + 1):
 		# The pool divided by the generations standing. That is all it is, and
 		mothers = peak / per_week
-		split = even_generations(mothers, c + 1, order_qty) or [
-			round_up_to_area(mothers, order_qty)]
-		buy, batches = cint(split[0]), [cint(x) for x in split[1:]]
-		gens = len(split)
-		raw = mothers / max(1, gens)
+		# Each multiplication doubles the whole pool: every standing mother gives
+		# a cutting, the cuttings are stuck and become mothers. So c times buys
+		# 1/2^c of the pool as TC -- zero times buys the lot.
+		buy, batches = doubling_batches(mothers, c, order_qty)
+		gens = len(batches) + 1
+		raw = mothers / float(2 ** c)
 		gplan = [{"by": first_stick, "mothers": buy}] + [
 			{"by": first_stick, "mothers": b} for b in batches]
 
@@ -493,7 +495,8 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 		latest = add_days(getdate(first_stick), -7 * ramp_lead)
 		started, walk = best_start(
 			demand, buy, c, regen, per_week, life, ramp, per_area,
-			earliest=earliest, latest=latest, batches=batches or None)
+			earliest=earliest, latest=latest, batches=batches or None,
+			survival=survival)
 
 		order_by = add_days(started, -7 * (lead + estab))
 		# The line lives one motherstock life from its FIRST cut, so what it has
@@ -538,6 +541,7 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 		"regen_weeks": regen,
 		"ramp_lead_weeks": ramp_lead,
 		"life_weeks": life,
+		"survival": survival,
 		"options": options,
 		# The cap that actually applied, which is the protocol's where it states
 		"max_cycles": cint(max_cycles),
@@ -545,6 +549,33 @@ def peak_sizing(plan, cycles=None, max_cycles=None):
 		"chosen": chosen,
 		"pick": options[chosen],
 	}
+
+def rooting_survival(v):
+	"""Share of cuttings stuck for multiplication that root and become mothers."""
+	pct = flt(v.get("rooting_success_pct"))
+	return pct / 100.0 if 0 < pct <= 100 else 1.0
+
+
+def doubling_batches(mothers, cycles, order_qty=1):
+	"""TC to buy and the mothers each multiplication adds, doubling the pool.
+
+	Two thousand TC multiplied once: the 2,000 mothers give 2,000 cuttings, they
+	root and establish, and the pool is 4,000. Twice: those 4,000 give 4,000
+	more. The last round only adds what the peak still needs."""
+	need = int(math.ceil(flt(mothers)))
+	if need <= 0:
+		return 0, []
+	c = max(0, cint(cycles))
+	buy = round_up_to_area(need / float(2 ** c), order_qty)
+	pool, out = buy, []
+	for _i in range(c):
+		if pool >= need:
+			break
+		add = round_up_to_area(min(pool, need - pool), order_qty)
+		out.append(add)
+		pool += add
+	return buy, out
+
 
 def even_generations(mothers, generations, per_area):
 	"""The peak in equal instalments, which is how the farm says it."""
@@ -563,9 +594,11 @@ def even_generations(mothers, generations, per_area):
 	return out
 
 def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
-               sends_allowed=None, batches=None):
+               sends_allowed=None, batches=None, survival=1.0):
 	"""One motherstock line, week by week, from a given first cut."""
 	first_cut = getdate(first_cut)
+	# Every generation cuts for one motherstock life from ITS OWN first cut. The
+	# line ends when the last of them does, not 52 weeks after the TC batch.
 	line_end = add_days(first_cut, 7 * cint(life))
 	# Each multiplication is its own size: the step in demand it was raised for.
 	given = [cint(b) for b in (batches or []) if cint(b) > 0]
@@ -601,17 +634,18 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		return round_up_to_area(ahead[nxt] / per_week, per_area)
 
 	rows, week, n, run, short = [], first_cut, 0, 0, 0
-	while week < line_end:
+	while week < line_end or arrivals:
 		n += 1
 		event = []
 		for g in arrivals.pop(week, []):
 			gens.append(g)
+			line_end = max(line_end, getdate(g["expiry_date"]))
 			event.append(_("Generation {0} starts cutting").format(g["generation"]))
 
 		# Cut off what the rest of the season cannot use, oldest mothers first: a
 		removed = 0
 		if sends >= sends_allowed and not arrivals:
-			live = [g for g in gens if getdate(g["first_cut_date"]) <= week]
+			live = [g for g in gens if getdate(g["first_cut_date"]) <= week < getdate(g["expiry_date"])]
 			standing_now = sum(cint(g["live"]) for g in live)
 			spare_mothers = standing_now - keep_at(week)
 			for g in sorted(live, key=lambda x: x["generation"]):
@@ -628,7 +662,7 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		standing, cut = 0, 0.0
 		for g in gens:
 			on = getdate(g["first_cut_date"])
-			if on > week:
+			if on > week or week >= getdate(g["expiry_date"]):
 				continue
 			standing += cint(g["live"])
 			cut += cint(g["live"]) * per_week * ramp_ratio((week - on).days // 7, ramp)
@@ -641,13 +675,17 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 		run += to_field
 
 		to_mult = 0
-		if sends < sends_allowed and surplus > 0:
+		# A multiplication waits for the one before it to land: the next round is
+		# cut from the doubled pool, not from the TC alone.
+		if sends < sends_allowed and surplus > 0 and not arrivals:
 			want_batch = batches[sends]
-			to_mult = min(surplus, want_batch - batch)
+			# Cuttings to stick, so that after rooting losses want_batch mothers land.
+			want_cut = int(math.ceil(want_batch / (flt(survival) or 1.0)))
+			to_mult = min(surplus, want_cut - batch)
 			if batch == 0 and to_mult:
 				batch_from = week
 			batch += to_mult
-			if batch >= want_batch:
+			if batch >= want_cut:
 				sends += 1
 				lands = add_days(week, 7 * regen)
 				arrivals.setdefault(lands, []).append({
@@ -655,8 +693,8 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 						[x for v2 in arrivals.values() for x in v2]) + 1,
 					"mothers": want_batch, "live": want_batch, "arrivals": 1,
 					"first_cut_date": str(lands),
-					"cutting_weeks": max(0, (line_end - lands).days // 7),
-					"expiry_date": str(line_end),
+					"cutting_weeks": cint(life),
+					"expiry_date": str(add_days(lands, 7 * cint(life))),
 					"stuck_date": str(batch_from),
 				})
 				event.append(_("Multiplication {0} of {1} sent, {2} plants land {3}").format(
@@ -669,7 +707,7 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 			"week_no": n, "week_start": str(week), "event": "; ".join(event),
 			"generations_live": ", ".join(
 				"G%d" % g["generation"] for g in gens
-				if getdate(g["first_cut_date"]) <= week),
+				if getdate(g["first_cut_date"]) <= week < getdate(g["expiry_date"])),
 			"mothers_standing": standing, "cuttings_cut": cut,
 			"to_multiplication": to_mult,
 			"to_field": to_field, "cumulative_to_field": run,
@@ -755,19 +793,31 @@ def _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, first_cut,
 
 
 def best_start(demand, buy, c, regen, per_week, life, ramp, per_area,
-               earliest, latest, batches=None):
+               earliest, latest, batches=None, survival=1.0):
 	"""The LATEST first cut that still covers as much as the earliest would."""
 	best, week = None, getdate(earliest)
 	latest = getdate(latest)
 	while week <= latest:
 		r = _walk_line(demand, buy, c, regen, per_week, life, ramp, per_area, week,
-		               batches=batches)
+		               batches=batches, survival=survival)
 		# More planting weeks met first, then fewer cuttings short. On a tie the
 		key = (r["weeks_met"], -r["shortfall"])
 		if best is None or key >= best[0]:
 			best = (key, week, r)
 		week = add_days(week, 7)
 	return best[1], best[2]
+
+
+def _rescale_doubling(tc, cycles, need):
+	"""The rounds a given order goes through, doubling, until the need is met."""
+	pool, out = cint(tc), []
+	for _i in range(cint(cycles)):
+		if pool >= need:
+			break
+		add = int(math.ceil(min(pool, need - pool)))
+		out.append(add)
+		pool += add
+	return out
 
 
 def peak_schedule(plan, sizing, cycles=None, tc=None, first_cut=None):
@@ -789,21 +839,22 @@ def peak_schedule(plan, sizing, cycles=None, tc=None, first_cut=None):
 	        cint(sizing["min_planting_area"]) or 1)
 
 	batches = pick.get("batches") or None
+	survival = flt(sizing.get("survival")) or 1.0
 	if first_cut:
 		started = getdate(first_cut)
-		out = _walk_line(*args, first_cut=started, batches=batches)
+		out = _walk_line(*args, first_cut=started, batches=batches, survival=survival)
 	elif buy == cint(pick["buy"]):
 		started = getdate(pick["first_cut"])
-		out = _walk_line(*args, first_cut=started, batches=batches)
+		out = _walk_line(*args, first_cut=started, batches=batches, survival=survival)
 	else:
-		# An overridden order changes what each batch can be, so the steps are
-		if batches and cint(pick["buy"]):
-			f = flt(buy) / flt(pick["buy"])
-			batches = [max(1, int(round(b * f))) for b in batches]
+		# An overridden order doubles from its own size.
+		if batches:
+			batches = _rescale_doubling(buy, c, flt(sizing["peak_cuttings"])
+			                            / (flt(sizing["cuttings_per_mother_per_week"]) or 1.0))
 		started, out = best_start(*args,
 		                          earliest=pick["earliest_first_cut"],
 		                          latest=pick["latest_first_cut"],
-		                          batches=batches)
+		                          batches=batches, survival=survival)
 	lead = cint(v.supplier_lead_weeks) + cint(sizing["establishment_weeks"])
 	out["pick"] = pick
 	out["order_by"] = str(add_days(started, -7 * lead))
@@ -830,22 +881,16 @@ def multiplications_for_tc(plan, tc, max_search=24):
 	first_stick = min(demand)
 	peak_mothers = max(demand.values()) / per_week
 
-	# The arithmetic floor: generations of the order's own size, enough of them
-	floor = max(0, int(math.ceil(peak_mothers / float(tc))) - 1)
+	survival = rooting_survival(v)
+	# The arithmetic floor: each multiplication doubles the pool.
+	floor = max(0, int(math.ceil(math.log(peak_mothers / float(tc), 2)))) if peak_mothers > tc else 0
 
 	def batches_for(c):
-		"""Rounds of at most one order each, the last trimmed to what is left."""
-		out, running = [], float(tc)
-		for _i in range(c):
-			if running >= peak_mothers:
-				break
-			take = min(float(tc), peak_mothers - running)
-			out.append(max(1, round_up_to_area(take, order_qty)))
-			running += out[-1]
-		return out
+		"""Each round adds the whole standing pool, the last trimmed to what is left."""
+		return _rescale_doubling(tc, c, peak_mothers)
 
 	tried, best = [], None
-	for c in range(floor, min(floor + cint(max_search), 60) + 1):
+	for c in range(floor, min(floor + cint(max_search), 30) + 1):
 		# A generation needs time to be GATHERED as well as grown. The window
 		gather = max(1, int(math.ceil(1.0 / (flt(per_week) or 1.0))))
 		# Every generation climbs its own build-up, not just the last one. The
@@ -854,7 +899,8 @@ def multiplications_for_tc(plan, tc, max_search=24):
 		latest = add_days(getdate(first_stick), -7 * ramp_lead)
 		started, walk = best_start(
 			demand, tc, c, regen, per_week, life, ramp, per_area,
-			earliest=earliest, latest=latest, batches=batches_for(c))
+			earliest=earliest, latest=latest, batches=batches_for(c),
+			survival=survival)
 		row = {
 			"cycles": c,
 			"weeks_met": cint(walk["weeks_met"]),

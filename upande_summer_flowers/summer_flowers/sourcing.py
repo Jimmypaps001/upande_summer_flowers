@@ -426,7 +426,8 @@ def harvest_chain(plan, stage=None):
 	turn = cint(v.turnaround_weeks)
 	offsets = v.flush_offsets()
 	last_off = max((o for o, _s in offsets), default=first_off)
-	stick = cint(v.sticking_to_planting_weeks)
+	from upande_summer_flowers.summer_flowers.doctype.summer_flower_production_plan.summer_flower_production_plan import field_cutting_weeks
+	stick = field_cutting_weeks(v)
 
 	rows = []
 	for b in p.plan_blocks:

@@ -75,7 +75,7 @@
 			<table><thead><tr><th>${__("Batch")}</th><th>${__("Mothers")}</th><th>${__("Still standing")}</th>
 			<th>${__("Stuck")}</th><th>${__("First cut")}</th><th>${__("Weeks cutting")}</th><th>${__("Ends")}</th></tr></thead>
 			<tbody>${rows}</tbody></table>
-			<div class="note">${__("Each cycle is cuttings taken from the standing mothers and stuck to make more mothers. They join the pool once established.")}</div>`;
+			<div class="note">${__("Each cycle takes a cutting from every standing mother and roots it, so the pool doubles: multiply once and you buy half the TC, twice and you buy a quarter. New mothers cut once they are established, and every mother keeps cutting until its life ends.")}</div>`;
 	}
 
 	function weeks(c) {
@@ -96,7 +96,7 @@
 			<th>${__("Mothers")}</th><th>${__("Cut")}</th><th>${__("To next cycle")}</th><th>${__("To the field")}</th>
 			<th>${__("Demand")}</th><th>${__("Short")}</th><th>${__("Spare")}</th></tr></thead>
 			<tbody>${rows}</tbody></table></div>
-			<div class="note">${__("Red rows are weeks the cuttings do not meet demand. Early weeks cut less because of the build-up above.")}</div>`;
+			<div class="note">${__("Red rows are weeks the cuttings do not meet demand. Early weeks cut less because of the build-up above. Cuttings sent to the field root and then harden before planting; cuttings sent back to multiply do not harden.")}</div>`;
 	}
 
 	function draw(el, r) {
