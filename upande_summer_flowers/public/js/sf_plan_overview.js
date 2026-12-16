@@ -425,16 +425,17 @@
 		if (!rows.length) return h + `<div class="sfo-empty">No cutting in these weeks.</div>`;
 		const blank = (v) => (v ? num(v) : "");
 		const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+		const pct = (r) => (r.cut && r.full_pct < 100 ? ` <small style="color:#8a6d00">${r.full_pct}%</small>` : "");
 		h += table(`<th>Week</th><th class="r">Mother plants</th><th class="r">Cut</th><th class="r">To the field</th>`
-			+ `<th class="r">Back to multiplication</th><th class="r">Field needs</th><th class="r">Short</th><th>What happens</th>`,
-			rows.map((r) => `<td>${esc(r.week)}</td><td class="r">${blank(r.mothers)}</td><td class="r"><b>${blank(r.cut)}</b></td>`
-				+ `<td class="r">${blank(r.to_field)}</td><td class="r">${blank(r.to_multiplication)}</td>`
-				+ `<td class="r">${blank(r.needed)}</td><td class="r"${r.short ? ' style="color:#c0392b"' : ""}>${blank(r.short)}</td>`
-				+ `<td>${esc([r.event, r.removed ? `${num(r.removed)} mothers removed` : ""].filter(Boolean).join("; "))}</td>`),
+			+ `<th class="r">Back to multiplication</th><th class="r">Spare</th><th class="r">Field needs</th><th class="r">Short</th>`,
+			rows.map((r) => `<td>${esc(r.week)}</td><td class="r">${blank(r.mothers)}</td><td class="r"><b>${blank(r.cut)}</b>${pct(r)}</td>`
+				+ `<td class="r">${blank(r.to_field)}</td><td class="r">${blank(r.to_multiplication)}</td><td class="r">${blank(r.spare)}</td>`
+				+ `<td class="r">${blank(r.needed)}</td><td class="r"${r.short ? ' style="color:#c0392b"' : ""}>${blank(r.short)}</td>`),
 			{ limit: yr ? 0 : 20,
 			  foot: `<td>Total</td><td></td><td class="r">${num(sum("cut"))}</td><td class="r">${num(sum("to_field"))}</td>`
-				+ `<td class="r">${num(sum("to_multiplication"))}</td><td class="r">${num(sum("needed"))}</td>`
-				+ `<td class="r">${blank(sum("short"))}</td><td></td>` });
+				+ `<td class="r">${num(sum("to_multiplication"))}</td><td></td><td class="r">${num(sum("needed"))}</td>`
+				+ `<td class="r">${blank(sum("short"))}</td>` });
+		h += `<div class="sfo-empty" style="padding:4px 0">A % after Cut is a mother still building up (build-up ${esc((m.ramp || "").split(",").map((x) => x.trim() + "%").join(", "))} over the first weeks); it reaches full cutting after the build-up weeks.</div>`;
 		return h;
 	}
 

@@ -367,17 +367,23 @@ def _cutting_plan(doc, multiplications=None):
 	rows = []
 	for r in m.get("schedule") or []:
 		field, mult = cint(r.to_field), cint(r.to_multiplication)
-		if not (field or mult or cint(r.demand) or cint(r.mothers_removed) or r.event):
+		mothers, cut = cint(r.mothers_standing), cint(r.cuttings_cut)
+		# Build-up weeks are kept even when nothing is sent, so the ramp shows.
+		building = mothers and cut and cut < mothers
+		if not (field or mult or cint(r.demand) or cint(r.mothers_removed) or building):
 			continue
-		rows.append({"week": _week_label(r.week_start), "mothers": cint(r.mothers_standing),
-		             "to_field": field, "to_multiplication": mult, "cut": field + mult,
+		rows.append({"week": _week_label(r.week_start), "mothers": mothers,
+		             "to_field": field, "to_multiplication": mult, "cut": cut,
+		             "full_pct": round(100.0 * cut / mothers) if mothers else 0,
+		             "spare": cint(r.cuttings_spare),
 		             "needed": cint(r.demand), "short": cint(r.shortfall),
-		             "removed": cint(r.mothers_removed), "event": r.event or ""})
+		             "removed": cint(r.mothers_removed)})
 	v = frappe.get_cached_doc("Crop Protocol Version", doc.protocol)
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),
 	        "agreed_multiplications": agreed, "trying": trying,
 	        "max_cycles": cint(v.max_multiplication_cycles) or ps.max_multiplications(),
+	        "ramp": v.get("ramp_profile") or "",
 	        "tc_arrives": _week_label(m.tc_arrival_date) if m.tc_arrival_date else None,
 	        "first_cut": _week_label(m.first_cut_date) if m.first_cut_date else None,
 	        "cleared": _week_label(m.line_end_date) if m.line_end_date else None,
