@@ -1906,10 +1906,12 @@ def _ms_overview(ms_name):
 	fw = field_cutting_weeks(frappe.get_cached_doc("Crop Protocol Version", d.protocol)) if d.get("protocol") else 0
 	mult = []
 	for g in d.get("generation_table") or []:
-		if cint(g.generation) <= 1:
+		# Later lines number their generations from 101, 201 ...
+		gen, line_no = cint(g.generation) % 100, cint(g.generation) // 100 + 1
+		if gen <= 1:
 			continue
 		mult.append({
-			"n": cint(g.generation) - 1,
+			"n": gen - 1, "line": line_no,
 			"sent": str(g.get("stuck_date") or ""),
 			"sent_iso": iso(g.get("stuck_date")),
 			"lands": str(g.first_cut_date or ""),
@@ -1945,6 +1947,14 @@ def _ms_overview(ms_name):
 		"block_cleared_iso": iso(d.line_end_date),
 		"multiply": mult,
 		"farm_weeks": farm_weeks,
+		"lines": [{"line": cint(l.line_no), "from_iso": l.from_week, "to_iso": l.to_week,
+		           "tc": cint(l.tc_to_order), "multiplications": cint(l.multiplications),
+		           "order": str(l.order_by_date or ""), "order_iso": iso(l.order_by_date),
+		           "arrive": str(l.tc_arrival_date or ""), "arrive_iso": iso(l.tc_arrival_date),
+		           "first_cut": str(l.first_cut_date or ""), "first_cut_iso": iso(l.first_cut_date),
+		           "cleared": str(l.line_end_date or ""), "cleared_iso": iso(l.line_end_date),
+		           "weeks_met": cint(l.weeks_met), "weeks": cint(l.weeks_required)}
+		          for l in (d.get("lines") or [])],
 		"weeks_met": cint(d.weeks_met), "weeks_required": cint(d.weeks_required),
 	}
 

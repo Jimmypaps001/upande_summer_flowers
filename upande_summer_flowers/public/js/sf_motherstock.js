@@ -131,6 +131,22 @@
 			<div class="note">${__("Each cycle halves the TC but adds a round of rooting and establishment, so the order goes in earlier. ★ = the protocol's cycles.")}</div>`;
 	}
 
+
+	// More than one motherstock line: the demand is further apart than one line
+	// lives, so each stretch has its own TC order.
+	function linesTable(r) {
+		const L = r.lines || [];
+		if (L.length < 2) return "";
+		const d = (x) => (x ? frappe.datetime.str_to_user(String(x).slice(0, 10)) : "");
+		return `<div style="margin:6px 0 10px;padding:8px 10px;border:1px solid var(--border-color);border-radius:6px">`
+			+ `<b>${L.length} motherstock lines.</b> The demand is further apart than one line lives (52 weeks from its first cut), so each stretch gets its own TC order. Below is line ${r.line || 1}.`
+			+ `<table class="table table-sm" style="font-size:12px;margin:6px 0 0"><thead><tr><th>Line</th><th>Sticking weeks</th><th class="text-right">TC</th><th class="text-right">Multiply</th><th>Order by</th><th>First cut</th><th>Cleared</th><th class="text-right">Weeks met</th></tr></thead><tbody>`
+			+ L.map((l) => `<tr${l.line === (r.line || 1) ? ' style="font-weight:600"' : ""}><td>${l.line}</td><td>${l.from_label} – ${l.to_label}</td><td class="text-right">${(l.tc || 0).toLocaleString()}</td>`
+				+ `<td class="text-right">${l.multiplications}</td><td>${d(l.order_by)}</td><td>${d(l.first_cut)}</td><td>${d(l.cleared)}</td>`
+				+ `<td class="text-right"${l.shortfall ? ' style="color:var(--red-600)"' : ""}>${l.weeks_met} / ${l.weeks}</td></tr>`).join("")
+			+ `</tbody></table></div>`;
+	}
+
 	function draw(el, r) {
 		const c = r && r.chosen;
 		if (!r || !r.plan) {
@@ -142,7 +158,7 @@
 			return;
 		}
 		const assumed = (r.assumed || []).map((a) => `<li>${esc(a)}</li>`).join("");
-		el.innerHTML = `${CSS}<div class="sfms">${options(r, c)}<h5>${__("The line at")} ${c.multiplications} ${__("cycle(s)")}</h5>${tiles(c, r)}${ramp(r)}${generations(c)}${weeks(c)}
+		el.innerHTML = `${CSS}<div class="sfms">${linesTable(r)}${options(r, c)}<h5>${__("The line at")} ${c.multiplications} ${__("cycle(s)")}</h5>${tiles(c, r)}${ramp(r)}${generations(c)}${weeks(c)}
 			${assumed ? `<h5>${__("Assumed")}</h5><ul class="note">${assumed}</ul>` : ""}</div>`;
 		el.querySelectorAll("table.opts tr[data-cycles]").forEach((tr) => {
 			tr.addEventListener("click", () => window.sfMotherstock.load(el, r.plan, Number(tr.dataset.cycles)));

@@ -642,7 +642,11 @@ class SummerFlowerProductionPlan(Document):
 		if _cut_from_a_pool(v) and not self.tc_choice_committed:
 			try:
 				from upande_summer_flowers.summer_flowers import propagation_solver as _ps
-				sizing = _ps.peak_sizing(self)
+				# Line 1's order. A later line (demand beyond one line's life)
+				# is ordered on its own and shows on the Motherstock Plan.
+				_wins = _ps.line_windows(self)
+				with _ps.in_window(self, _wins[0] if len(_wins) > 1 else None):
+					sizing = _ps.peak_sizing(self)
 				if sizing:
 					cycles = cint(sizing["suggested"])
 					line_pick = sizing["options"][cycles]

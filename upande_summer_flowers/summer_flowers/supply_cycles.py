@@ -1264,7 +1264,21 @@ def _pool_build_up(plan):
 	lead = cint(supply_defaults(v).get("lead_weeks"))
 	arrives = _monday(add_days(getdate(ordered), 7 * lead))
 	per_unit = flt(rl.plants_per_unit_at_plant(v)) or 1.0
-	return {arrives: int(round(units * per_unit))}
+	out = {arrives: int(round(units * per_unit))}
+	# A season further apart than one motherstock line lives has a second line,
+	# and so a second TC order, sized and dated by that line.
+	try:
+		from upande_summer_flowers.summer_flowers import propagation_solver as ps
+
+		windows = ps.line_windows(plan) if hasattr(plan, "flags") else []
+		if len(windows) > 1:
+			for l in ps.lines_summary(plan, windows)[1:]:
+				if cint(l["tc"]) and l.get("order_by"):
+					at = _monday(add_days(getdate(l["order_by"]), 7 * lead))
+					out[at] = cint(out.get(at, 0)) + int(round(cint(l["tc"]) * per_unit))
+	except Exception:
+		frappe.clear_last_message()
+	return out
 
 
 def _normalised(picks, form, wanted=None, default_count=None):

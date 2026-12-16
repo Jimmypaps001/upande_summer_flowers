@@ -46,6 +46,12 @@ class SummerFlowerMotherstockPlan(Document):
 				"plan. It is bought and propagated, and the material plan on the "
 				"dashboard is where that is decided.").format(self.variety))
 
+		# A season further apart than one line's life is served by more than one
+		# line, each with its own TC order. Line 1 is the one the two numbers at
+		# the top describe; the later lines size themselves the same way.
+		windows = ps.line_windows(plan)
+		plan.flags.sf_line_window = windows[0] if len(windows) > 1 else None
+
 		sizing = ps.peak_sizing(
 			plan, cycles=(self.multiplications
 			              if self.multiplications not in (None, "") else None))
@@ -119,7 +125,60 @@ class SummerFlowerMotherstockPlan(Document):
 		self.set("schedule", [])
 		for w in sch.get("weeks_table") or []:
 			self.append("schedule", w)
+
+		self.set("lines", [])
+		self.append("lines", self._line_row(1, windows[0] if windows else None, sch,
+		                                    cint(sizing["establishment_weeks"])))
+		for n, win in enumerate(windows[1:], start=2):
+			plan.flags.sf_line_window = win
+			sz = ps.peak_sizing(plan)
+			if not sz:
+				continue
+			sc = ps.peak_schedule(plan, sz, cycles=cint(sz["suggested"]))
+			if not sc:
+				continue
+			self.append("lines", self._line_row(n, win, sc, cint(sz["establishment_weeks"])))
+			for g in sc.get("generations") or []:
+				g = dict(g)
+				g["generation"] = cint(g.get("generation")) + 100 * (n - 1)
+				self.append("generation_table", g)
+			for w in sc.get("weeks_table") or []:
+				w = dict(w)
+				w["generations_live"] = ", ".join(
+					"L%d-%s" % (n, x.strip()) for x in (w.get("generations_live") or "").split(",") if x.strip())
+				self.append("schedule", w)
+			self.weeks_met = cint(self.weeks_met) + cint(sc["weeks_met"])
+			self.weeks_required = cint(self.weeks_required) + cint(sc["weeks"])
+			self.shortfall = cint(self.shortfall) + cint(sc["shortfall"])
+			self.covers = 1 if (self.covers and sc["covers"]) else 0
+			self.plants_to_field = cint(self.plants_to_field) + cint(sc["to_field"])
+			self.cuttings_spare = cint(self.cuttings_spare) + cint(sc.get("cuttings_spare"))
+			self.mothers_removed = cint(self.mothers_removed) + cint(sc.get("mothers_removed"))
+			self.cuttings_required = cint(self.cuttings_required) + cint(sz["season_cuttings"])
+			self.peak_pool = max(cint(self.peak_pool), cint(sc["peak_pool"]))
+			self.notes = (self.notes or "") + " " + _(
+				"Line {0} serves sticking weeks {1} to {2}, which the first line cannot reach: "
+				"{3} TC multiplied {4} time(s), ordered by {5}, first cut {6}, cleared {7}.").format(
+				n, ps._iso_label(win[0]), ps._iso_label(win[1]), "{:,}".format(cint(sc["tc"])),
+				cint(sc["cycles"]), sc["order_by"], sc["first_cut_date"], sc["line_end_date"])
+		plan.flags.sf_line_window = None
+		self.set("schedule", sorted(self.schedule, key=lambda r: str(r.week_start)))
+		for i, r in enumerate(self.schedule, start=1):
+			r.idx = i
 		return True
+
+	def _line_row(self, n, win, sch, estab_weeks):
+		return {
+			"line_no": n,
+			"from_week": "%s-W%02d" % getdate(win[0]).isocalendar()[:2] if win else "",
+			"to_week": "%s-W%02d" % getdate(win[1]).isocalendar()[:2] if win else "",
+			"tc_to_order": cint(sch["tc"]), "multiplications": cint(sch["cycles"]),
+			"order_by_date": sch["order_by"],
+			"tc_arrival_date": add_days(getdate(sch["first_cut_date"]), -7 * cint(estab_weeks)),
+			"first_cut_date": sch["first_cut_date"], "line_end_date": sch["line_end_date"],
+			"weeks_met": cint(sch["weeks_met"]), "weeks_required": cint(sch["weeks"]),
+			"shortfall": cint(sch["shortfall"]),
+		}
 
 
 @frappe.whitelist()

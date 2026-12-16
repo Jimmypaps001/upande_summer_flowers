@@ -1,0 +1,120 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified_by": "Administrator",
+ "module": "Summer Flowers",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "name": "Summer Flower Motherstock Line",
+ "creation": "2026-12-17 12:00:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
+ "field_order": [
+  "line_no",
+  "from_week",
+  "to_week",
+  "tc_to_order",
+  "multiplications",
+  "order_by_date",
+  "tc_arrival_date",
+  "first_cut_date",
+  "line_end_date",
+  "weeks_met",
+  "weeks_required",
+  "shortfall"
+ ],
+ "fields": [
+  {
+   "fieldname": "line_no",
+   "fieldtype": "Int",
+   "label": "Line",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "from_week",
+   "fieldtype": "Data",
+   "label": "Sticking From",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_week",
+   "fieldtype": "Data",
+   "label": "Sticking To",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tc_to_order",
+   "fieldtype": "Int",
+   "label": "TC To Order",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "multiplications",
+   "fieldtype": "Int",
+   "label": "Multiply",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_by_date",
+   "fieldtype": "Date",
+   "label": "Order By",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tc_arrival_date",
+   "fieldtype": "Date",
+   "label": "TC Arrives",
+   "in_list_view": 0,
+   "read_only": 1
+  },
+  {
+   "fieldname": "first_cut_date",
+   "fieldtype": "Date",
+   "label": "First Cut",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "line_end_date",
+   "fieldtype": "Date",
+   "label": "Cleared",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "weeks_met",
+   "fieldtype": "Int",
+   "label": "Weeks Met",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "weeks_required",
+   "fieldtype": "Int",
+   "label": "Weeks",
+   "in_list_view": 0,
+   "read_only": 1
+  },
+  {
+   "fieldname": "shortfall",
+   "fieldtype": "Int",
+   "label": "Short",
+   "in_list_view": 1,
+   "read_only": 1
+  }
+ ]
+}

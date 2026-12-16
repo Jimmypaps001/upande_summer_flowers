@@ -370,8 +370,12 @@ def _cutting_plan(doc, multiplications=None):
 	# later generation is a multiplication round, M1, M2 ...
 	def label(g):
 		g = (g or "").strip()
+		line = ""
+		if g[:1] == "L" and "-" in g:
+			line, g = g[1:].split("-", 1)
+			line = "Line %s " % line
 		n = cint(g[1:]) if g[:1] == "G" else 0
-		return "TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g)
+		return line + ("TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g))
 
 	# What the line hands the farm, keyed by the week it is planted: a cutting
 	# for the field roots and hardens before it goes in the ground.
@@ -414,6 +418,14 @@ def _cutting_plan(doc, multiplications=None):
 	return {"motherstock_plan": name, "tc": cint(m.tc_to_order),
 	        "multiplications": cint(m.multiplications),
 	        "agreed_multiplications": agreed, "trying": trying,
+	        "lines": [{"line": cint(l.line_no), "from": l.from_week, "to": l.to_week,
+	                   "tc": cint(l.tc_to_order), "multiplications": cint(l.multiplications),
+	                   "order_by": _week_label(l.order_by_date) if l.order_by_date else None,
+	                   "tc_arrives": _week_label(l.tc_arrival_date) if l.tc_arrival_date else None,
+	                   "first_cut": _week_label(l.first_cut_date) if l.first_cut_date else None,
+	                   "cleared": _week_label(l.line_end_date) if l.line_end_date else None,
+	                   "weeks_met": cint(l.weeks_met), "weeks": cint(l.weeks_required),
+	                   "short": cint(l.shortfall)} for l in (m.get("lines") or [])],
 	        "by_planting": by_planting,
 	        "max_cycles": cint(v.max_multiplication_cycles) or ps.max_multiplications(),
 	        "ramp": v.get("ramp_profile") or "",

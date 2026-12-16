@@ -432,7 +432,18 @@
 		const facts = [m.tc && `${num(m.tc)} TC`, m.tc_arrives && `arrives ${esc(m.tc_arrives)}`,
 			m.first_cut && `first cut ${esc(m.first_cut)}`, m.peak_mothers && `${num(m.peak_mothers)} mothers at the peak`,
 			m.cleared && `cleared ${esc(m.cleared)}`].filter(Boolean).join(" · ");
-		let h = `<h4>Motherstock: when to cut <small>${facts}</small></h4>` + cyclePicker(m);
+		const lines = m.lines || [];
+		let h = `<h4>Motherstock: when to cut <small>${lines.length > 1 ? `${lines.length} lines` : facts}</small></h4>` + cyclePicker(m);
+		// A season further apart than one line's life: one TC order per line.
+		if (lines.length > 1) {
+			h += table(`<th>Line</th><th>Sticking weeks</th><th class="r">TC</th><th class="r">Multiply</th><th>Order by</th>`
+				+ `<th>TC arrives</th><th>First cut</th><th>Cleared</th><th class="r">Weeks met</th>`,
+				lines.map((l) => `<td>${l.line}</td><td>${esc(l.from)} – ${esc(l.to)}</td><td class="r"><b>${num(l.tc)}</b></td>`
+					+ `<td class="r">${l.multiplications}</td><td>${esc(l.order_by || "")}</td><td>${esc(l.tc_arrives || "")}</td>`
+					+ `<td>${esc(l.first_cut || "")}</td><td>${esc(l.cleared || "")}</td>`
+					+ `<td class="r"${l.short ? ' style="color:#c0392b"' : ""}>${l.weeks_met} / ${l.weeks}</td>`))
+				+ `<div class="sfo-empty" style="padding:4px 0">The demand is further apart than one motherstock line lives (52 weeks from its first cut), so each stretch gets its own line and TC order. Multiply above sets line 1; later lines use their own suggested count.</div>`;
+		}
 		if (!rows.length) return h + `<div class="sfo-empty">No cutting in these weeks.</div>`;
 		const blank = (v) => (v ? num(v) : "");
 		const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);

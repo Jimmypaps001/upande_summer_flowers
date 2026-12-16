@@ -39,7 +39,60 @@ def demand_by_sticking_week(plan):
 		# The demand figure, never the trimmed one. Once an agreed order is
 		wanted = cint(b.get("plants_from_demand")) or cint(b.plants)
 		out[monday] = out.get(monday, 0) + int(round(wanted * per_plant))
+	# Inside one motherstock line's stretch only, when a line is being worked.
+	win = (plan.flags or {}).get("sf_line_window") if hasattr(plan, "flags") else None
+	if win:
+		a, b = getdate(win[0]), getdate(win[1])
+		out = {d: q for d, q in out.items() if a <= getdate(d) <= b}
 	return dict(sorted(out.items()))
+
+
+def _iso_label(d):
+	return "%s-W%02d" % getdate(d).isocalendar()[:2]
+
+
+def line_windows(plan):
+	"""The season's sticking weeks split into the stretches one motherstock line
+	can serve. A line cuts for its life (52 weeks) from its first cut, and the
+	first cut comes before the first sticking by the build-up, so demand further
+	apart than that needs a second line, with its own TC order."""
+	v = frappe.get_cached_doc("Crop Protocol Version", plan.protocol)
+	old = plan.flags.get("sf_line_window")
+	plan.flags.sf_line_window = None
+	try:
+		weeks = sorted(demand_by_sticking_week(plan))
+	finally:
+		plan.flags.sf_line_window = old
+	if not weeks:
+		return []
+	life = cint(v.motherstock_life_weeks)
+	if not life:
+		return [(weeks[0], weeks[-1])]
+	span = max(1, life - max(0, len(v.ramp_ratios() or [1.0]) - 1) - 1)
+	out, start, last = [], weeks[0], weeks[0]
+	for d in weeks[1:]:
+		if (getdate(d) - getdate(start)).days // 7 > span:
+			out.append((start, last))
+			start = d
+		last = d
+	out.append((start, last))
+	return out
+
+
+class in_window:
+	"""Work one motherstock line: demand is read inside its stretch only."""
+
+	def __init__(self, plan, window):
+		self.plan, self.window = plan, window
+
+	def __enter__(self):
+		self.old = self.plan.flags.get("sf_line_window")
+		self.plan.flags.sf_line_window = self.window
+		return self.plan
+
+	def __exit__(self, *exc):
+		self.plan.flags.sf_line_window = self.old
+		return False
 
 
 def last_useful_divert_weeks(p):
@@ -992,9 +1045,48 @@ def multiplications_for_tc(plan, tc, max_search=24):
 
 
 @frappe.whitelist()
-def peak_options(production_plan, cycles=None, tc=None):
-	"""What the procurement dialog draws: the peak week, and what it implies."""
+def peak_options(production_plan, cycles=None, tc=None, line=1):
+	"""What the procurement dialog draws: the peak week, and what it implies.
+
+	A season that needs more than one motherstock line is answered for one line
+	(the first by default); `lines` says what every line orders."""
 	plan = frappe.get_doc("Summer Flower Production Plan", production_plan)
+	windows = line_windows(plan) if plan.protocol else []
+	if len(windows) > 1:
+		out = None
+		with in_window(plan, windows[max(0, min(cint(line) or 1, len(windows)) - 1)]):
+			out = _peak_options(plan, cycles=cycles, tc=tc)
+		out["line"] = max(1, min(cint(line) or 1, len(windows)))
+		out["lines"] = lines_summary(plan, windows, cycles=cycles)
+		return out
+	return _peak_options(plan, cycles=cycles, tc=tc)
+
+
+def lines_summary(plan, windows=None, cycles=None):
+	"""Each line's order: its stretch of sticking weeks, TC, cycles, dates, cover."""
+	windows = windows or line_windows(plan)
+	out = []
+	for i, w in enumerate(windows):
+		with in_window(plan, w):
+			sz = peak_sizing(plan, cycles=cycles)
+			if not sz:
+				continue
+			c = cint(sz["chosen"])
+			sch = peak_schedule(plan, sz, cycles=c) or {}
+			pick = sz["options"][c]
+			out.append({"line": i + 1, "from": str(w[0]), "to": str(w[1]),
+			            "from_label": "%s-W%02d" % getdate(w[0]).isocalendar()[:2],
+			            "to_label": "%s-W%02d" % getdate(w[1]).isocalendar()[:2],
+			            "tc": cint(sch.get("tc") or pick["buy"]), "multiplications": c,
+			            "suggested": cint(sz["suggested"]),
+			            "order_by": sch.get("order_by"), "first_cut": str(sch.get("first_cut_date") or ""),
+			            "cleared": str(sch.get("line_end_date") or ""),
+			            "weeks_met": cint(sch.get("weeks_met")), "weeks": cint(sch.get("weeks")),
+			            "shortfall": cint(sch.get("shortfall"))})
+	return out
+
+
+def _peak_options(plan, cycles=None, tc=None):
 	from upande_summer_flowers.summer_flowers import sourcing
 
 	v = frappe.get_cached_doc("Crop Protocol Version", plan.protocol)

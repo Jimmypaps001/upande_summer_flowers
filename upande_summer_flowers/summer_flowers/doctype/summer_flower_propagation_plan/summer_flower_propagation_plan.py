@@ -160,22 +160,34 @@ class SummerFlowerPropagationPlan(Document):
 
 		def label(g):
 			g = (g or "").strip()
+			line = ""
+			if g[:1] == "L" and "-" in g:
+				line, g = g[1:].split("-", 1)
+				line = "Line %s " % line
 			n = cint(g[1:]) if g[:1] == "G" else 0
-			return "TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g)
+			return line + ("TC" if n == 1 else ("M%d" % (n - 1) if n > 1 else g))
 
 		intake, weeks, prev, prev_mothers = [], [], [], 0
-		if cint(ms.tc_to_order) and ms.tc_arrival_date:
-			at = getdate(ms.tc_arrival_date)
+		# One TC order per line: a season further apart than one line's life has
+		# a second line with its own order.
+		orders = [(l.line_no, l.tc_to_order, l.tc_arrival_date, l.first_cut_date) for l in (ms.get("lines") or [])] \
+			or [(1, ms.tc_to_order, ms.tc_arrival_date, ms.first_cut_date)]
+		many = len(orders) > 1
+		for no, tc, arrives, first_cut in orders:
+			if not (cint(tc) and arrives):
+				continue
+			at = getdate(arrives)
 			intake.append({"week_start_date": at, "week_iso": _iso(at), "form": "Tissue Culture",
-			               "source": _("TC order"), "reference": ms.name,
-			               "units": sc(ms.tc_to_order), "plants": sc(ms.tc_to_order),
-			               "ready_on": ms.first_cut_date, "ready_week": _iso(ms.first_cut_date) if ms.first_cut_date else ""})
+			               "source": _("TC order"),
+			               "reference": (_("Line {0}").format(no) + " · " if many else "") + (ms.name or ""),
+			               "units": sc(tc), "plants": sc(tc),
+			               "ready_on": first_cut, "ready_week": _iso(first_cut) if first_cut else ""})
 		for r in ms.schedule:
 			at = getdate(r.week_start)
 			gens = [g.strip() for g in (r.generations_live or "").split(",") if g.strip()]
 			mothers, cut = cint(r.mothers_standing), cint(r.cuttings_cut)
 			field, mult, need = cint(r.to_field), cint(r.to_multiplication), cint(r.demand)
-			joined = [label(g) for g in gens if g not in prev and label(g) != "TC"]
+			joined = [label(g) for g in gens if g not in prev and not label(g).endswith("TC")]
 			if joined and mothers > prev_mothers:
 				intake.append({"week_start_date": at, "week_iso": _iso(at), "form": "Tissue Culture",
 				               "source": _("Multiplication"), "reference": ", ".join(joined) + _(" joins"),

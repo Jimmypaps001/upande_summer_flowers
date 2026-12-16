@@ -3248,8 +3248,12 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
     const tc = o.tc || {}, rt = o.roots;
     const dt = (d, i) => d ? `${fdate(d)}${i ? ` <span class="text-muted">${esc(i)}</span>` : ""}` : "—";
 
+    const lines = (o.lines || []).length > 1 ? o.lines : null;
     tiles.innerHTML = [
-      { k: "TC to order", v: num(tc.qty), m: dt(tc.order, tc.order_iso) },
+      lines
+        ? { k: "TC to order", v: num(lines.reduce((t, l) => t + l.tc, 0)),
+            m: lines.map((l) => `line ${l.line}: ${num(l.tc)} by ${dt(l.order, l.order_iso)}`).join("<br>") }
+        : { k: "TC to order", v: num(tc.qty), m: dt(tc.order, tc.order_iso) },
       { k: "TC on farm", v: tc.arrive ? fdate(tc.arrive) : "—",
         m: tc.arrive_iso || "" },
       rt ? { k: "Roots to order", v: num(rt.qty),
@@ -3273,8 +3277,12 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
       track.unshift(["Order roots", rt.order, rt.order_iso]);
       track.push(["Roots on farm", rt.arrive, rt.arrive_iso]);
     }
+    if (lines) lines.slice(1).forEach((l) => {
+      track.push([`Order TC (line ${l.line})`, l.order, l.order_iso]);
+      track.push([`TC on farm (line ${l.line})`, l.arrive, l.arrive_iso]);
+    });
     (o.multiply || []).forEach((m) =>
-      track.push([`Multiply ${m.n}`, m.sent, m.sent_iso]));
+      track.push([m.line > 1 ? `Line ${m.line} multiply ${m.n}` : `Multiply ${m.n}`, m.sent, m.sent_iso]));
     if (o.first_cut) track.push(["First cut", o.first_cut, o.first_cut_iso]);
     track.push(["First planting", o.first_planting, o.first_planting_iso]);
     if (o.block_cleared) track.push(["Block cleared", o.block_cleared, o.block_cleared_iso]);
@@ -6531,6 +6539,18 @@ table.pl-t tr.ls-arrive td:first-child{box-shadow:inset 3px 0 0 var(--violet)}
     }
 
     renderTcOptions(t, c);
+    // A season further apart than one line lives: one TC order per line.
+    const lbox = $("tc-options");
+    if (lbox && (t.lines || []).length > 1) {
+      lbox.insertAdjacentHTML("afterbegin",
+        `<div class="pl-callout"><b>${t.lines.length} motherstock lines.</b> The demand is further apart than one line lives ` +
+        `(52 weeks from its first cut), so each stretch has its own TC order. The figures below are line ${t.line || 1}.` +
+        `<table class="pl-t" style="margin-top:6px"><thead><tr><th>Line</th><th>Sticking weeks</th><th class="n">TC</th>` +
+        `<th class="n">Multiply</th><th>Order by</th><th>First cut</th><th>Cleared</th><th class="n">Weeks met</th></tr></thead><tbody>` +
+        t.lines.map((l) => `<tr><td>${l.line}</td><td>${esc(l.from_label)} – ${esc(l.to_label)}</td><td class="n">${num(l.tc)}</td>` +
+          `<td class="n">${l.multiplications}</td><td>${fdate(l.order_by)}</td><td>${fdate(l.first_cut)}</td><td>${fdate(l.cleared)}</td>` +
+          `<td class="n">${l.weeks_met} / ${l.weeks}</td></tr>`).join("") + `</tbody></table></div>`);
+    }
     const met = c.weeks_met || 0, all = c.weeks || 0;
     $("tc-tiles").innerHTML = [
       { k: "TC to buy", v: num(c.tc),

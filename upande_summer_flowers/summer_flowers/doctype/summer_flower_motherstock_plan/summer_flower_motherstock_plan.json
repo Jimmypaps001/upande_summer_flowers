@@ -41,6 +41,7 @@
   "shortfall",
   "notes",
   "gen_section",
+  "lines",
   "generation_table",
   "weeks_section",
   "schedule",
@@ -117,7 +118,7 @@
    "reqd": 1
   },
   {
-   "description": "How many times the cut is sent back to build another generation. Four at the most \u2014 that is how the farm works it. Each one divides the plantlets to buy, and costs one establishment off the weeks the line has left to cut.",
+   "description": "How many times the cut is sent back to build another generation. Four at the most — that is how the farm works it. Each one divides the plantlets to buy, and costs one establishment off the weeks the line has left to cut.",
    "fieldname": "multiplications",
    "fieldtype": "Int",
    "label": "Multiplications",
@@ -256,6 +257,13 @@
    "label": "Generations"
   },
   {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lines",
+   "options": "Summer Flower Motherstock Line",
+   "read_only": 1
+  },
+  {
    "fieldname": "generation_table",
    "fieldtype": "Table",
    "label": "Generations",
@@ -325,7 +333,7 @@
    "table_fieldname": null
   }
  ],
- "modified": "2026-09-29 00:00:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Summer Flowers",
  "name": "Summer Flower Motherstock Plan",
