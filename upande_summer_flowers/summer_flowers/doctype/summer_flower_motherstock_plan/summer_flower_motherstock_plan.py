@@ -126,18 +126,30 @@ class SummerFlowerMotherstockPlan(Document):
 		for w in sch.get("weeks_table") or []:
 			self.append("schedule", w)
 
+		# A later line keeps the TC and cycles agreed for it by hand; a figure
+		# being tried (flags.sf_line_choice = {line: (tc, cycles, agree)}) wins.
+		kept = {cint(l.line_no): (cint(l.tc_to_order) or None, cint(l.multiplications), 1)
+		        for l in (self.get("lines") or []) if cint(l.set_by_hand) and cint(l.line_no) > 1}
+		kept.update(self.flags.get("sf_line_choice") or {})
 		self.set("lines", [])
 		self.append("lines", self._line_row(1, windows[0] if windows else None, sch,
 		                                    cint(sizing["establishment_weeks"])))
 		for n, win in enumerate(windows[1:], start=2):
 			plan.flags.sf_line_window = win
-			sz = ps.peak_sizing(plan)
+			tc, cyc, by_hand = kept.get(n, (None, None, 0))
+			if tc and cyc in (None, ""):
+				got = ps.multiplications_for_tc(plan, cint(tc))
+				cyc = cint(got["needed"]) if got else None
+			sz = ps.peak_sizing(plan, cycles=cyc if cyc not in (None, "") else None)
 			if not sz:
 				continue
-			sc = ps.peak_schedule(plan, sz, cycles=cint(sz["suggested"]))
+			sc = ps.peak_schedule(plan, sz, cycles=cint(cyc) if cyc not in (None, "") else cint(sz["suggested"]),
+			                      tc=cint(tc) or None)
 			if not sc:
 				continue
-			self.append("lines", self._line_row(n, win, sc, cint(sz["establishment_weeks"])))
+			row = self._line_row(n, win, sc, cint(sz["establishment_weeks"]))
+			row["set_by_hand"] = 1 if by_hand else 0
+			self.append("lines", row)
 			for g in sc.get("generations") or []:
 				g = dict(g)
 				g["generation"] = cint(g.get("generation")) + 100 * (n - 1)
@@ -183,13 +195,23 @@ class SummerFlowerMotherstockPlan(Document):
 
 @frappe.whitelist()
 def for_plan(production_plan, tc_to_order=None, multiplications=None,
-             divert_weeks=None):
-	"""Make or refresh the motherstock plan behind a production plan."""
+             divert_weeks=None, line=None):
+	"""Make or refresh the motherstock plan behind a production plan.
+
+	With line 2 or later, the TC and cycles are that line's, set by hand; line 1
+	and the header are left as they were."""
 	existing = frappe.db.get_value("Summer Flower Motherstock Plan",
 	                               {"production_plan": production_plan}, "name")
 	doc = (frappe.get_doc("Summer Flower Motherstock Plan", existing) if existing
 	       else frappe.new_doc("Summer Flower Motherstock Plan"))
 	doc.production_plan = production_plan
+	if cint(line) > 1:
+		doc.flags.sf_line_choice = {cint(line): (
+			cint(tc_to_order) or None,
+			cint(multiplications) if multiplications not in (None, "") else None, 1)}
+		doc.rebuild()
+		doc.save()
+		return doc.name
 	if tc_to_order not in (None, ""):
 		doc.tc_to_order = cint(tc_to_order)
 	if multiplications not in (None, ""):

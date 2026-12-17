@@ -436,13 +436,29 @@
 		let h = `<h4>Motherstock: when to cut <small>${lines.length > 1 ? `${lines.length} lines` : facts}</small></h4>` + cyclePicker(m);
 		// A season further apart than one line's life: one TC order per line.
 		if (lines.length > 1) {
-			h += table(`<th>Line</th><th>Sticking weeks</th><th class="r">TC</th><th class="r">Multiply</th><th>Order by</th>`
-				+ `<th>TC arrives</th><th>First cut</th><th>Cleared</th><th class="r">Weeks met</th>`,
-				lines.map((l) => `<td>${l.line}</td><td>${esc(l.from)} – ${esc(l.to)}</td><td class="r"><b>${num(l.tc)}</b></td>`
-					+ `<td class="r">${l.multiplications}</td><td>${esc(l.order_by || "")}</td><td>${esc(l.tc_arrives || "")}</td>`
-					+ `<td>${esc(l.first_cut || "")}</td><td>${esc(l.cleared || "")}</td>`
-					+ `<td class="r"${l.short ? ' style="color:#c0392b"' : ""}>${l.weeks_met} / ${l.weeks}</td>`))
-				+ `<div class="sfo-empty" style="padding:4px 0">The demand is further apart than one motherstock line lives (52 weeks from its first cut), so each stretch gets its own line and TC order. Multiply above sets line 1; later lines use their own suggested count.</div>`;
+			const maxC = m.max_cycles || 4;
+			h += table(`<th>Line</th><th>Sticking weeks</th><th class="r">TC to buy</th><th class="r">Multiply</th><th>Order by</th>`
+				+ `<th>TC arrives</th><th>First cut</th><th>Cleared</th><th class="r">Weeks met</th><th></th>`,
+				lines.map((l) => {
+					const later = l.line > 1;
+					const opts = Array.from({ length: maxC + 1 }, (_, i) =>
+						`<option value="${i}"${i === l.multiplications ? " selected" : ""}>${i}</option>`).join("");
+					const tcCell = later
+						? `<input type="number" min="1" step="1" class="sfo-in" data-line-tc="${l.line}" value="${l.tc || ""}" style="width:100px">`
+						: `<b>${num(l.tc)}</b>`;
+					const mCell = later
+						? `<select class="sfo-in" data-line-cycles="${l.line}" style="width:auto">${opts}</select>`
+						: `${l.multiplications}`;
+					const act = later && m.trying_line === l.line
+						? `<button class="sfo-btn" data-line-agree="${l.line}">Use ${num(l.tc)} × ${l.multiplications}</button>`
+						: later ? `<span class="sfo-empty" style="padding:0">${l.set_by_hand ? "agreed" : "suggested"}</span>`
+						: `<span class="sfo-empty" style="padding:0">set above</span>`;
+					return `<td>${l.line}</td><td>${esc(l.from)} – ${esc(l.to)}</td><td class="r">${tcCell}</td>`
+						+ `<td class="r">${mCell}</td><td>${esc(l.order_by || "")}</td><td>${esc(l.tc_arrives || "")}</td>`
+						+ `<td>${esc(l.first_cut || "")}</td><td>${esc(l.cleared || "")}</td>`
+						+ `<td class="r"${l.short ? ' style="color:#c0392b"' : ""}>${l.weeks_met} / ${l.weeks}</td><td>${act}</td>`;
+				}))
+				+ `<div class="sfo-empty" style="padding:4px 0">The demand is further apart than one motherstock line lives (52 weeks from its first cut), so each stretch gets its own line and TC order. Line 1 is set above; type a TC or pick Multiply on a later line to change it, then press Use.</div>`;
 		}
 		if (!rows.length) return h + `<div class="sfo-empty">No cutting in these weeks.</div>`;
 		const blank = (v) => (v ? num(v) : "");
@@ -498,6 +514,32 @@
 			go(METHOD, { plan: d.plan, multiplications: sel.value })
 				.then((next) => render(el, keep(next)), () => { sel.disabled = false; });
 		});
+		// Later lines: each has its own TC and cycles.
+		el.querySelectorAll("[data-line-tc],[data-line-cycles]").forEach((inp) => inp.addEventListener("change", () => {
+			const n = parseInt(inp.dataset.lineTc || inp.dataset.lineCycles, 10);
+			const args = { plan: d.plan, line: n };
+			if (inp.dataset.lineTc) {
+				const v = parseInt(inp.value, 10);
+				if (!(v > 0)) return;
+				args.tc = v;
+			} else args.multiplications = inp.value;
+			el.querySelectorAll("[data-line-tc],[data-line-cycles]").forEach((x) => { x.disabled = true; });
+			go(METHOD, args).then((next) => render(el, keep(next)),
+				() => el.querySelectorAll("[data-line-tc],[data-line-cycles]").forEach((x) => { x.disabled = false; }));
+		}));
+		el.querySelectorAll("[data-line-agree]").forEach((b) => b.addEventListener("click", () => {
+			const n = parseInt(b.dataset.lineAgree, 10);
+			const l = (d.motherstock.lines || []).find((x) => x.line === n) || {};
+			b.disabled = true;
+			go("upande_summer_flowers.summer_flowers.operations_api.agree_motherstock_line",
+				{ plan: d.plan, line: n, tc: l.tc, multiplications: l.multiplications })
+				.then(() => go(METHOD, { plan: d.plan }))
+				.then((next) => {
+					render(el, keep(next));
+					if (window.frappe && frappe.show_alert) frappe.show_alert({ message: `Line ${n} agreed: ${num(l.tc)} TC × ${l.multiplications}`, indicator: "green" });
+					if (d._onChanged) d._onChanged({});
+				}, () => { b.disabled = false; });
+		}));
 		// A TC figure typed in: the line is worked out for that many, multiplied
 		// as often as it takes to reach the peak.
 		const tcIn = el.querySelector("[data-tc]");

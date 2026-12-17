@@ -122,7 +122,7 @@ def _picks(doc):
 
 
 @frappe.whitelist()
-def plan_overview(plan, with_cutting=True, multiplications=None, tc=None):
+def plan_overview(plan, with_cutting=True, multiplications=None, tc=None, line=None):
 	doc = frappe.get_doc("Summer Flower Production Plan", plan)
 	frappe.has_permission("Summer Flower Production Plan", "read", doc, throw=True)
 	out = {"plan": doc.name, "variety": doc.variety, "farm": doc.farm,
@@ -336,11 +336,11 @@ def plan_overview(plan, with_cutting=True, multiplications=None, tc=None):
 
 	# The share of what is planted that stands once it has established.
 	out["establishment"] = establishment(v)
-	out["motherstock"] = _cutting_plan(doc, multiplications, tc) if pooled and cint(with_cutting) else None
+	out["motherstock"] = _cutting_plan(doc, multiplications, tc, line) if pooled and cint(with_cutting) else None
 	return out
 
 
-def _cutting_plan(doc, multiplications=None, tc=None):
+def _cutting_plan(doc, multiplications=None, tc=None, line=None):
 	"""For a crop cut from its own mothers: week by week, what to cut and where it goes.
 
 	Worked out fresh from the motherstock line, on the TC quantity its
@@ -350,6 +350,13 @@ def _cutting_plan(doc, multiplications=None, tc=None):
 	from upande_summer_flowers.summer_flowers import propagation_solver as ps
 
 	ms = "Summer Flower Motherstock Plan"
+	# A later line (season beyond one line's life) is tried on its own; line 1
+	# and the header stay as agreed.
+	line = cint(line) or 1
+	later = None
+	if line > 1:
+		later = (cint(tc) or None, cint(multiplications) if multiplications not in (None, "") else None, 0)
+		multiplications, tc = None, None
 	trying = multiplications not in (None, "") or cint(tc) > 0
 	derived = None
 	try:
@@ -358,6 +365,9 @@ def _cutting_plan(doc, multiplications=None, tc=None):
 		agreed = cint(m.multiplications) if name else None
 		agreed_tc = cint(m.tc_to_order) if name else None
 		m.production_plan = doc.name
+		if later and (later[0] or later[1] is not None):
+			# Keep what line 2+ already had agreed unless this is that line.
+			m.flags.sf_line_choice = {line: later}
 		if cint(tc) > 0:
 			# A TC figure typed in: buy that many, and multiply as often as it
 			# takes to still reach the peak (line 1's stretch of the season).
@@ -432,6 +442,7 @@ def _cutting_plan(doc, multiplications=None, tc=None):
 	        "multiplications": cint(m.multiplications),
 	        "agreed_multiplications": agreed, "trying": trying,
 	        "agreed_tc": agreed_tc, "typed_tc": cint(tc) or None,
+	        "trying_line": line if later and (later[0] or later[1] is not None) else None,
 	        "beyond_protocol": bool(derived and derived.get("beyond_protocol")),
 	        "lines": [{"line": cint(l.line_no), "from": l.from_week, "to": l.to_week,
 	                   "tc": cint(l.tc_to_order), "multiplications": cint(l.multiplications),
@@ -440,7 +451,8 @@ def _cutting_plan(doc, multiplications=None, tc=None):
 	                   "first_cut": _week_label(l.first_cut_date) if l.first_cut_date else None,
 	                   "cleared": _week_label(l.line_end_date) if l.line_end_date else None,
 	                   "weeks_met": cint(l.weeks_met), "weeks": cint(l.weeks_required),
-	                   "short": cint(l.shortfall)} for l in (m.get("lines") or [])],
+	                   "short": cint(l.shortfall), "set_by_hand": cint(l.set_by_hand)}
+	                  for l in (m.get("lines") or [])],
 	        "by_planting": by_planting,
 	        "max_cycles": cint(v.max_multiplication_cycles) or ps.max_multiplications(),
 	        "ramp": v.get("ramp_profile") or "",

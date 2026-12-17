@@ -16,13 +16,14 @@
  "editable_grid": 1,
  "name": "Summer Flower Motherstock Line",
  "creation": "2026-12-17 12:00:00.000000",
- "modified": "2026-12-17 12:00:00.000000",
+ "modified": "2026-12-17 15:00:00.000000",
  "field_order": [
   "line_no",
   "from_week",
   "to_week",
   "tc_to_order",
   "multiplications",
+  "set_by_hand",
   "order_by_date",
   "tc_arrival_date",
   "first_cut_date",
@@ -66,6 +67,12 @@
    "label": "Multiply",
    "in_list_view": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "set_by_hand",
+   "fieldtype": "Check",
+   "label": "Set By Hand",
+   "in_list_view": 1
   },
   {
    "fieldname": "order_by_date",

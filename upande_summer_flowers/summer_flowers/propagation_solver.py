@@ -1032,6 +1032,10 @@ def multiplications_for_tc(plan, tc, max_search=24):
 		if row["covers"]:
 			best = (row, walk, started)
 			break
+		# More rounds stop helping once the line's life, not the pool, is the
+		# limit: give up after two rounds that add nothing.
+		if len(tried) >= 3 and best[0]["cycles"] <= c - 2:
+			break
 
 	if not best:
 		return None
@@ -1080,20 +1084,27 @@ def peak_options(production_plan, cycles=None, tc=None, line=1):
 def lines_summary(plan, windows=None, cycles=None):
 	"""Each line's order: its stretch of sticking weeks, TC, cycles, dates, cover."""
 	windows = windows or line_windows(plan)
+	ms = frappe.db.get_value("Summer Flower Motherstock Plan", {"production_plan": plan.name}, "name") \
+		if plan.name else None
+	hand = {cint(r.line_no): r for r in frappe.get_all(
+		"Summer Flower Motherstock Line", filters={"parent": ms, "set_by_hand": 1},
+		fields=["line_no", "tc_to_order", "multiplications"])} if ms else {}
 	out = []
 	for i, w in enumerate(windows):
 		with in_window(plan, w):
-			sz = peak_sizing(plan, cycles=cycles)
+			h = hand.get(i + 1) if i else None
+			sz = peak_sizing(plan, cycles=(cint(h.multiplications) if h else cycles))
 			if not sz:
 				continue
 			c = cint(sz["chosen"])
-			sch = peak_schedule(plan, sz, cycles=c) or {}
+			sch = peak_schedule(plan, sz, cycles=c, tc=(cint(h.tc_to_order) or None) if h else None) or {}
 			pick = sz["options"][c]
 			out.append({"line": i + 1, "from": str(w[0]), "to": str(w[1]),
 			            "from_label": "%s-W%02d" % getdate(w[0]).isocalendar()[:2],
 			            "to_label": "%s-W%02d" % getdate(w[1]).isocalendar()[:2],
 			            "tc": cint(sch.get("tc") or pick["buy"]), "multiplications": c,
-			            "suggested": cint(sz["suggested"]),
+			            "suggested": cint(sz["suggested"]), "set_by_hand": 1 if h else 0,
+			            "max_cycles": cint(sz.get("max_cycles") or len(sz["options"]) - 1),
 			            "order_by": sch.get("order_by"), "first_cut": str(sch.get("first_cut_date") or ""),
 			            "cleared": str(sch.get("line_end_date") or ""),
 			            "weeks_met": cint(sch.get("weeks_met")), "weeks": cint(sch.get("weeks")),
