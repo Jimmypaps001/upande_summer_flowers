@@ -174,10 +174,38 @@ class SummerFlowerMotherstockPlan(Document):
 				n, ps._iso_label(win[0]), ps._iso_label(win[1]), "{:,}".format(cint(sc["tc"])),
 				cint(sc["cycles"]), sc["order_by"], sc["first_cut_date"], sc["line_end_date"])
 		plan.flags.sf_line_window = None
-		self.set("schedule", sorted(self.schedule, key=lambda r: str(r.week_start)))
-		for i, r in enumerate(self.schedule, start=1):
-			r.idx = i
+		self._merge_weeks()
 		return True
+
+	def _merge_weeks(self):
+		"""One schedule row per week. Lines overlap (the next one is built up
+		while the last still cuts), and two rows for one week read as a TC
+		joining every week."""
+		SUM = ("mothers_standing", "cuttings_cut", "to_multiplication", "to_field",
+		       "cuttings_spare", "mothers_removed", "demand", "shortfall")
+		by_week = {}
+		for r in sorted(self.schedule, key=lambda r: str(r.week_start)):
+			k = str(r.week_start)
+			if k not in by_week:
+				by_week[k] = r
+				continue
+			a = by_week[k]
+			for f in SUM:
+				if a.meta.has_field(f):
+					a.set(f, cint(a.get(f)) + cint(r.get(f)))
+			gens = [g.strip() for g in (a.generations_live or "").split(",") if g.strip()]
+			gens += [g.strip() for g in (r.generations_live or "").split(",") if g.strip() and g.strip() not in gens]
+			a.generations_live = ", ".join(gens)
+			if r.get("event"):
+				a.event = "; ".join(x for x in (a.get("event"), r.event) if x)
+		rows = list(by_week.values())
+		running = 0
+		for i, r in enumerate(rows, start=1):
+			r.idx = i
+			if r.meta.has_field("cumulative_to_field"):
+				running += cint(r.to_field)
+				r.cumulative_to_field = running
+		self.set("schedule", rows)
 
 	def _line_row(self, n, win, sch, estab_weeks):
 		return {
