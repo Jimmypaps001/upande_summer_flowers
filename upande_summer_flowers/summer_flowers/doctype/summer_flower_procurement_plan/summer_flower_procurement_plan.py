@@ -1635,7 +1635,8 @@ def tc_options(production_plan, cycles=None, tc_qty=None):
 
 	protocol_cycles = cint(v.max_multiplication_cycles)
 	chosen = cint(cycles) if cycles not in (None, "") else protocol_cycles
-	life = cint(v.motherstock_life_weeks)
+	from upande_summer_flowers.summer_flowers.propagation_solver import line_life
+	life = line_life(v)
 	est = cint(v.weeks_tc_to_first_cut())
 
 	rows = []

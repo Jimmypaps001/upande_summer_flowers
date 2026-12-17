@@ -904,7 +904,8 @@ def _solve_tc_for_demand(plan_doc, version, order_date, target_pct=100.0,
 
 def _cutting_weeks(version, cycles):
 	"""Weeks left to cut from a pool reached in `cycles`, or None if unknowable."""
-	life = cint(version.motherstock_life_weeks)
+	from upande_summer_flowers.summer_flowers.propagation_solver import line_life
+	life = line_life(version)
 	est = cint(version.weeks_tc_to_first_cut())
 	if not life or (cint(cycles) > 1 and not est):
 		return None
@@ -1021,7 +1022,7 @@ def tc_purchase(plan=None, variety=None, farm=None, tc_qty=None, tolerance_pct=1
 		"mothers_for_peak": mothers,
 		"build_up_cycles": cycles,
 		# What multiplying costs. The line is renewed from tissue culture on
-		"line_life_weeks": cint(v.motherstock_life_weeks),
+		"line_life_weeks": ps_line_life(v),
 		"cycle_cost_weeks": cint(v.weeks_tc_to_first_cut()),
 		# None, not zero, where the protocol has not said how long the line lives or
 		"cutting_weeks": _cutting_weeks(v, cycles),
@@ -3214,7 +3215,7 @@ def _ramp_and_figures(version):
 		"max_multiplications": cint(v.max_multiplication_cycles),
 		"establishment_weeks": cint(v.ms_establishment_weeks),
 		"cuttings_per_mother_per_week": flt(v.cuttings_per_plant_per_week),
-		"mother_life_weeks": cint(v.motherstock_life_weeks),
+		"mother_life_weeks": ps_line_life(v),
 	}
 
 
@@ -4341,3 +4342,8 @@ def supply_delivery_schedule(plan=None, shares=None, variety=None, farm=None,
 		           update_modified=False)
 		doc.reload()
 	return sc.proposal(doc, shares=shares, second_half=second_half, cycles=cycles)
+
+
+def ps_line_life(v):
+	from upande_summer_flowers.summer_flowers.propagation_solver import line_life
+	return line_life(v)

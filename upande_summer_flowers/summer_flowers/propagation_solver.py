@@ -51,6 +51,15 @@ def _iso_label(d):
 	return "%s-W%02d" % getdate(d).isocalendar()[:2]
 
 
+# A motherstock cuts for a year unless the protocol says otherwise. A blank life
+# used to read as 0, and the whole line died the week it first cut.
+DEFAULT_LIFE = 52
+
+
+def line_life(v):
+	return cint(v.motherstock_life_weeks) or DEFAULT_LIFE
+
+
 def line_windows(plan):
 	"""The season's sticking weeks split into the stretches one motherstock line
 	can serve. A line cuts for its life (52 weeks) from its first cut, and the
@@ -65,7 +74,7 @@ def line_windows(plan):
 		plan.flags.sf_line_window = old
 	if not weeks:
 		return []
-	life = cint(v.motherstock_life_weeks)
+	life = line_life(v)
 	if not life:
 		return [(weeks[0], weeks[-1])]
 	span = max(1, life - max(0, len(v.ramp_ratios() or [1.0]) - 1) - 1)
@@ -373,7 +382,7 @@ def _assumptions(v):
 	if not flt(v.rooting_success_pct):
 		out.append(_("Rooting success is not set, so no rooting loss is allowed for."))
 	if not cint(v.motherstock_life_weeks):
-		out.append(_("Motherstock life is not set, so the block is never cleared."))
+		out.append(_("Motherstock life is not set on the protocol, so {0} weeks of cutting is used.").format(DEFAULT_LIFE))
 	if not cint(v.supplier_lead_weeks):
 		out.append(_("Supplier lead is not set, so the TC plants are treated as "
 		             "arriving the week they are ordered."))
@@ -533,7 +542,7 @@ def _peak_sizing(plan, v, demand, cycles, max_cycles):
 	per_area = _planting_unit(v)
 	# What a propagation order is rounded to, which is NOT the planting area.
 	order_qty = cint(v.get("min_order_qty")) or 1
-	life = cint(v.motherstock_life_weeks)
+	life = line_life(v)
 	need_weeks = len(demand)
 	# The span the line has to stay alive across, not how many weeks are in it.
 	last_stick = max(demand)
@@ -987,7 +996,7 @@ def multiplications_for_tc(plan, tc, max_search=24):
 	# What a propagation order is rounded to, which is NOT the planting area.
 	order_qty = cint(v.get("min_order_qty")) or 1
 	regen = cint(v.weeks_on_tray) + cint(v.weeks_on_pot)
-	life = cint(v.motherstock_life_weeks)
+	life = line_life(v)
 	ramp = v.ramp_ratios() or [1.0]
 	ramp_lead = max(0, len(ramp) - 1)
 	first_stick = min(demand)
